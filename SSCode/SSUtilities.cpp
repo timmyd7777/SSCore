@@ -284,18 +284,23 @@ bool hasFileExt ( const string &path, const vector<string> &exts )
 }
 
 // Appends file name (name) to an input directory path (path).
+// Adds a directory separator between them unless (path) already ends with one.
+// The separator is "\" on Windows and "/" elsewhere.
+// If (path) is empty, returns (name) unchanged.
+// If (name) is empty, returns (path) with trailing separator.
 // Returns appended path string; input path is not modified.
 
 string appendPath ( const string &path, const string &name )
 {
-    string outPath = path;
+    string outPath = path; 	// Windows paths often mix both "/" and "\"
+    if ( ! outPath.empty() && outPath.back() != '/' && outPath.back() != '\\' )
+    {
 #ifdef _MSC_VER
-    if (outPath.back() != '\\')
         outPath += "\\";
 #else
-    if ( outPath.back() != '/' )
         outPath += "/";
 #endif
+    }
     outPath += name;
     return outPath;
 }
@@ -397,17 +402,30 @@ int listWildcardFiles ( const string &pattern, vector<string> &paths )
 }
 
 // Returns a sanitized version of a string (filename) that contains no filesystem-forbidden characters.
+// Control characters and the characters Windows forbids are removed; UTF-8 multi-byte characters are kept.
 // See https://stackoverflow.com/questions/1976007/what-characters-are-forbidden-in-windows-and-linux-directory-names
+// Returns an empty string if nothing usable remains.
+
 string sanitizeFilename ( const string &filename )
 {
     string sanitized = "";
     string forbidden = "<>:\"/\\|?*";
 
-    for ( char c : filename )
+    // Use unsigned char, since UTF-8 multi-byte signed character bytes are negative.
+    
+    for ( unsigned char c : filename )
         if ( c > 31 && forbidden.find ( c ) == string::npos )
             sanitized += c;
 
-    return sanitized;
+    // Trim leading and trailing spaces and dots: Windows forbids names ending in either,
+    // and a leading dot hides a file on macOS and Linux.
+    
+    size_t first = sanitized.find_first_not_of ( " ." );
+    if ( first == string::npos )
+        return "";
+        
+    size_t last = sanitized.find_last_not_of ( " ." );
+    return sanitized.substr ( first, last - first + 1 );
 }
 
 // Splits a string into a vector of token strings separated by the specified delimiter.
