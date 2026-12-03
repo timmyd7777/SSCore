@@ -234,11 +234,12 @@ bool contains ( const string &haystack, const string &needle, bool casesens ) {
 }
 
 // Given a file path string reference, returns the filename component (after the last slash).
+// Both forward slashes and Windows backslashes are treated as directory separators.
 // If the path contains no slash, the path is assumed to be a filename and is returned verbatim.
 
 string getFileName ( const string &path )
 {
-    size_t slash = path.find_last_of ( '/' );
+    size_t slash = path.find_last_of ( "/\\" );
     if ( slash == string::npos )
         return path;
     else
