@@ -290,13 +290,17 @@ static int kCSSCatMessier = 30;       // Messier deep sky objects
 static int kCSSCatCaldwell = 31;      // Caldwell deep sky objects
 static int kCSSCatNGC = 32;           // New General Catalog of deep sky objects
 static int kCSSCatIC = 33;            // Index Catalog of deep sky objects
-static int kCSSCatMel = 34;           // Melotte Catalog of open clusters
-static int kCSSCatLBN = 35;           // Lynds Bright Nebula catalog
-static int kCSSCatPNG = 36;           // Galactic Planetary Nebulae (Strasbourg-ESO)
-static int kCSSCatPK = 37;            // Perek-Kohoutek Catalog (planetary nebulae)
-static int kCSSCatPGC = 38;           // Principal Galaxy Catalog
-static int kCSSCatUGC = 39;           // Uppsala Galaxy Catalog
-static int kCSSCatUGCA = 40;          // Uppsala Galaxy Catalog Appendix
+static int kCSSCatTr = 40;            // Trumpler Catalog of open clusters
+static int kCSSCatMel = 41;           // Melotte Catalog of open clusters
+static int kCSSCatSh2 = 50;           // Sharpless Bright Nebula catalog
+static int kCSSCatCed = 51;           // Cederblad Bright Nebula catalog
+static int kCSSCatLBN = 60;           // Lynds Bright Nebula catalog
+static int kCSSCatLDN = 61;           // Lynds Dark Nebula catalog
+static int kCSSCatPNG = 70;           // Galactic Planetary Nebulae (Strasbourg-ESO)
+static int kCSSCatPK = 71;            // Perek-Kohoutek Catalog (planetary nebulae)
+static int kCSSCatPGC = 80;           // Principal Galaxy Catalog
+static int kCSSCatUGC = 81;           // Uppsala Galaxy Catalog
+static int kCSSCatUGCA = 82;          // Uppsala Galaxy Catalog Appendix
 
 typedef int64_t CSSIdentifier;
 

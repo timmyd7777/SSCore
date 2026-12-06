@@ -77,15 +77,17 @@ enum SSCatalog
     kCatCaldwell = 31,      // Caldwell deep sky objects
     kCatNGC = 32,           // New General Catalog of deep sky objects
     kCatIC = 33,            // Index Catalog of deep sky objects
-    kCatMel = 34,           // Melotte Catalog of open clusters
-    kCatSh2 = 35,           // Sharpless Bright Nebula catalog
-    kCatLBN = 36,           // Lynds Bright Nebula catalog
-    kCatLDN = 37,           // Lynds Dark Nebula catalog
-    kCatPNG = 38,           // Galactic Planetary Nebulae (Strasbourg-ESO)
-    kCatPK = 39,            // Perek-Kohoutek Catalog (planetary nebulae)
-    kCatPGC = 40,           // Principal Galaxy Catalog
-    kCatUGC = 41,           // Uppsala Galaxy Catalog
-    kCatUGCA = 42           // Uppsala Galaxy Catalog Appendix
+    kCatTr = 40,            // Trumpler Catalog of open clusters
+    kCatMel = 41,           // Melotte Catalog of open clusters
+    kCatSh2 = 50,           // Sharpless Bright Nebula catalog
+    kCatCed = 51,           // Cederblad Bright Nebula catalog
+    kCatLBN = 60,           // Lynds Bright Nebula catalog
+    kCatLDN = 61,           // Lynds Dark Nebula catalog
+    kCatPNG = 70,           // Galactic Planetary Nebulae (Strasbourg-ESO)
+    kCatPK = 71,            // Perek-Kohoutek Catalog (planetary nebulae)
+    kCatPGC = 80,           // Principal Galaxy Catalog
+    kCatUGC = 81,           // Uppsala Galaxy Catalog
+    kCatUGCA = 82           // Uppsala Galaxy Catalog Appendix
 };
 
 class SSIdentifier

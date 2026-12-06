@@ -41,13 +41,17 @@ public class JSSIdentifier
     public static final int kCatCaldwell = 31;      // Caldwell deep sky objects
     public static final int kCatNGC = 32;           // New General Catalog of deep sky objects
     public static final int kCatIC = 33;            // Index Catalog of deep sky objects
-    public static final int kCatMel = 34;           // Melotte Catalog of open clusters
-    public static final int kCatLBN = 35;           // Lynds Bright Nebula catalog
-    public static final int kCatPNG = 36;           // Galactic Planetary Nebulae (Strasbourg-ESO)
-    public static final int kCatPK = 37;            // Perek-Kohoutek Catalog (planetary nebulae)
-    public static final int kCatPGC = 38;           // Principal Galaxy Catalog
-    public static final int kCatUGC = 39;           // Uppsala Galaxy Catalog
-    public static final int kCatUGCA = 40;          // Uppsala Galaxy Catalog Appendix
+    public static final int kCatTr = 40;            // Trumpler Catalog of open clusters
+    public static final int kCatMel = 41;           // Melotte Catalog of open clusters
+    public static final int kCatSh2 = 50;           // Sharpless Bright Nebula catalog
+    public static final int kCatCed = 51;           // Cederblad Bright Nebula catalog
+    public static final int kCatLBN = 60;           // Lynds Bright Nebula catalog
+    public static final int kCatLDN = 61;           // Lynds Dark Nebula catalog
+    public static final int kCatPNG = 70;           // Galactic Planetary Nebulae (Strasbourg-ESO)
+    public static final int kCatPK = 71;            // Perek-Kohoutek Catalog (planetary nebulae)
+    public static final int kCatPGC = 80;           // Principal Galaxy Catalog
+    public static final int kCatUGC = 81;           // Uppsala Galaxy Catalog
+    public static final int kCatUGCA = 82;          // Uppsala Galaxy Catalog Appendix
 
     public JSSIdentifier()
     {

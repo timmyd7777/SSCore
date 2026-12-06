@@ -88,6 +88,7 @@ int strtoint ( string str );
 int64_t strtoint64 ( string str );
 float strtofloat ( string str );
 double strtofloat64 ( string str );
+string numeric_substr ( const string &str, size_t start );
 
 void hexstring_to_binary ( const std::string &source, uint8_t *destination, size_t length );
 void binary_to_hexstring ( const uint8_t *source, size_t length, std::string& destination );

@@ -596,11 +596,21 @@ int SSImportNGCIC ( const string &filename, SSIdentifierNameMap &nameMap, SSObje
         if ( ! tokens[26].empty() )
             SSAddIdentifier ( SSIdentifier ( kCatPGC, strtoint ( tokens[26] ) ), idents );
 
-        // Get additional identifiers from remaining tokens.
-        
+        // Add only supported identifiers from the remaining tokens. Messier and Caldwell numbers
+        // were added above; ignoring them here prevents MCG and CGCG from being mistaken for M and C.
+        // Steinicke writes Cederblad as uppercase, so parse "CED" case-insensitively.
+
         for ( int k = 27; k < tokens.size(); k++ )
-            if ( ! tokens[k].empty() )
-                SSAddIdentifier ( SSIdentifier::fromString ( tokens[k] ), idents );
+        {
+            if ( tokens[k].empty() )
+                continue;
+
+            bool casesens = tokens[k].compare ( 0, 4, "CED " ) != 0;
+            SSIdentifier ident = SSIdentifier::fromString ( tokens[k], kTypeNonexistent, casesens );
+            SSCatalog cat = ident.catalog();
+            if ( cat != kCatUnknown && cat != kCatMessier && cat != kCatCaldwell )
+                SSAddIdentifier ( ident, idents );
+        }
         
         // get names from identifiers.  Sort identifier list.
         
