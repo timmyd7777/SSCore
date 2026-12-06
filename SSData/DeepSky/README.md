@@ -61,6 +61,7 @@ Empty fields indicate unknown or missing values.
 - Version 1.2.1 (18 Jun 2020): added 90 arcmin size to M 24 from Wikipedia.
 - Version 1.2.2 (12 Aug 2020): correct coordinates for M 20 from Wikipedia.
 - Version 2.0 (9 Jul 2026): add column headers, combine IDs and Names into semicolon-delimited columns; fix distance to M42 and M43.
+- Version 2.01 (6 Dec 2026): Added a few more common names and catalog identifiers.
 
 Caldwell.csv
 ------------
@@ -98,6 +99,7 @@ The column format is identical to that of **Messer.csv**, above.
 - Version 1.2 (6 Apr 2020): Moved comments from CSV file header into this README.
 - Version 1.2.1 (19 June 2020): Added dimensions of C99 (Coalsack) from Wikipedia.
 - Version 2.0 (9 Jul 2026): Added column headers, combined IDs and Names into semicolon-delimited columns
+- Version 2.01 (6 Dec 2026): Added a few more common names and catalog identifiers.
 
 MCNGCIC.csv
 -----------
@@ -112,19 +114,22 @@ The column format is identical to that of **Messer.csv**, above.
 
 - Version 1.0 (23 Jun 2026): initial version
 - Version 2.0 (9 Jul 2026): Added column headers, combined IDs and Names into semicolon-delimited columns; fixed distance to M42 and M43; removed duplicate SMC entry. Based on Steinicke's latest (8 Feb 2026) data.
+- Version 2.01 (6 Dec 2026): Added a dozen or so common names, fixed bad Sh2 catalog numbers.
 
 Names.csv
 ---------
 
-This deep sky object name list is based primarily on Wolfgang Steinicke's NGC-IC name list in Table 6 on [this page](http://www.klima-luft.de/steinicke/index_e.htm).  I added a few additional names for Messier and Caldwell objects from Wikipedia:
+This deep sky object name list is based primarily on Wolfgang Steinicke's NGC-IC name list in Table 6 on [this page](http://www.klima-luft.de/steinicke/index_e.htm).  I added a few additional names from Wikipedia and SEDS:
 
 - [Caldwell Catalog](https://en.wikipedia.org/wiki/Caldwell_catalogue)
 - [Messier Catalog](https://en.wikipedia.org/wiki/Messier_object)
+- [Common Names for Deep Sky Objects](http://www.messier.seds.org/xtra/supp/d-names.html)
 
 **Revision History**
 
 - Version 1.0 (27 Mar 2020): initial version
-
+- Version 1.1 (6 Dec 2026): added a dozen or so common names from SEDS.
+ 
 MilkyWay.csv
 ------------
 
