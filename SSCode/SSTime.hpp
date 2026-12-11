@@ -121,6 +121,7 @@ struct SSTime
     double  getJulianEphemerisDate ( void );
     SSAngle getSiderealTime ( SSAngle lon );
     SSTime  getLocalMidnight ( void );
+    SSTime  getLocalNoon ( void );
     
     static double CalendarToJD ( int y, short m, double d );
     static double GregorianToJD ( int y, short m, double d );

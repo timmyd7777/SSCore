@@ -826,10 +826,20 @@ SSAngle SSTime::getSiderealTime ( SSAngle lon )
     return ( SSAngle::fromDegrees ( gmst ) + lon ).mod2Pi();
 }
 
-// Returns the Julian Dates that corresponds to the start of the local day.
-     
+// Returns the Julian Date that corresponds to the start of the local day.
+// Julian Dates begin at noon, so local midnight is where the local Julian Date (jd + zone/24) has a fraction of 0.5.
+
 SSTime SSTime::getLocalMidnight ( void )
 {
     double jd0 = floor ( jd - 0.5 + zone / 24.0 ) + 0.5 - zone / 24.0;
+    return SSTime ( jd0, zone );
+}
+
+// Returns the Julian Date of the most recent local noon at or before this time.
+// Before local noon, this returns the previous day's noon.
+
+SSTime SSTime::getLocalNoon ( void )
+{
+    double jd0 = floor ( jd + zone / 24.0 ) - zone / 24.0;
     return SSTime ( jd0, zone );
 }
