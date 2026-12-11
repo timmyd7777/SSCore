@@ -69,6 +69,7 @@ For binary stars with orbits, the **_Comp_** field contains two characters: firs
 - Version 3.0 (9 Feb 2023): Added identifiers, positions, motions, and distances fom GAIA DR3.
 - Version 3.1 (11 Feb 2023): Keep original SKY2000 positions to preserve double stars. Use identifiers, motions, radial velocities, and parallaxes fom GAIA DR3.
 - Version 2.0 (9 Jul 2026): Add column headers, consolidate IDs and Names into single semicolon-delimited columns.
+- Version 2.1 (11 Dec 2026): Minor formatting fixes; no change to underlying data.
 
 SKY2000.csv
 -----------
@@ -80,6 +81,7 @@ The column format is identical to that of **Brightest.csv**, above.
 **Revision History**
 
 - Version 1.0 (23 Jun 2026): initial version
+- Version 1.1 (11 Dec 2026): Minor formatting fixes; no change to underlying data.
 
 Nearest.csv
 -----------
@@ -100,6 +102,7 @@ The column format is identical to that of **Brightest.csv**, above. The preferre
 - Version 3.0 (9 Feb 2023): Complete rework based on the 10-parsec sample described above.
 - Version 3.1 (11 Feb 2023): Add missing Giclas (G), Luyten (L), Luyten-Palomar (LP) identifiers and B, V magnitudes from CNS3. Add WDS identifiers.
 - Version 4.0 (10 Jul 2026): Update to match new format of other stars files with names and IDs consolidated into single columns. No change to underlying data.
+- Version 4.1 (11 Dec 2026): Remove extraneous "alpha Ps" designation for Fomalhaut components; minor formatting fixes.
 
 Doubles.csv
 -----------

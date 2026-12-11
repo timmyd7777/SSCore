@@ -115,6 +115,7 @@ The column format is identical to that of **Messer.csv**, above.
 - Version 1.0 (23 Jun 2026): initial version
 - Version 2.0 (9 Jul 2026): Added column headers, combined IDs and Names into semicolon-delimited columns; fixed distance to M42 and M43; removed duplicate SMC entry. Based on Steinicke's latest (8 Feb 2026) data.
 - Version 2.01 (6 Dec 2026): Added a dozen or so common names, fixed bad Sh2 catalog numbers.
+- Version 2.02 (11 Dec 2026): Removed two extraneous star-catalog identifiers.
 
 Names.csv
 ---------
