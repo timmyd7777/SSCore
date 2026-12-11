@@ -40,6 +40,7 @@ add_library( # Sets the name of the library.
              ../../../../../../SSCode/SSPSEphemeris.cpp
              ../../../../../../SSCode/SSStar.cpp
              ../../../../../../SSCode/SSTime.cpp
+             ../../../../../../SSCode/SSTour.cpp
              ../../../../../../SSCode/SSTLE.cpp
              ../../../../../../SSCode/SSUtilities.cpp
              ../../../../../../SSCode/SSVector.cpp

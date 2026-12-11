@@ -42,6 +42,7 @@
     <ClCompile Include="..\..\SSCode\SSPSEphemeris.cpp" />
     <ClCompile Include="..\..\SSCode\SSStar.cpp" />
     <ClCompile Include="..\..\SSCode\SSTime.cpp" />
+    <ClCompile Include="..\..\SSCode\SSTour.cpp" />
     <ClCompile Include="..\..\SSCode\SSTLE.cpp" />
     <ClCompile Include="..\..\SSCode\SSUtilities.cpp" />
     <ClCompile Include="..\..\SSCode\SSVector.cpp" />
@@ -86,6 +87,7 @@
     <ClInclude Include="..\..\SSCode\SSSocket.hpp" />
     <ClInclude Include="..\..\SSCode\SSStar.hpp" />
     <ClInclude Include="..\..\SSCode\SSTime.hpp" />
+    <ClInclude Include="..\..\SSCode\SSTour.hpp" />
     <ClInclude Include="..\..\SSCode\SSTLE.hpp" />
     <ClInclude Include="..\..\SSCode\SSUtilities.hpp" />
     <ClInclude Include="..\..\SSCode\SSVector.hpp" />

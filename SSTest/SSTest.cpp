@@ -34,6 +34,7 @@
 #include "SSJPLDEphemeris.hpp"
 #include "SSTLE.hpp"
 #include "SSEvent.hpp"
+#include "SSTour.hpp"
 #include "VSOP2013.hpp"
 #include "ELPMPP02.hpp"
 
@@ -503,6 +504,90 @@ void TestEvents ( SSCoordinates coords, SSObjectVec &solsys )
     cout << endl;
 }
 
+// Builds and prints an observing tour for the night containing the time in coords, at the location
+// in coords, from the solar system objects in solsys (Sun first, Moon at index 10) and the Messier
+// catalog in inputDir. Checks that no two observations overlap and that each object stays above
+// its minimum altitude while observed.
+
+void TestTour ( SSCoordinates coords, SSObjectVec &solsys, string inputDir )
+{
+    cout << "Testing Observing Tour...\n";
+    if ( solsys.size() <= 10 )
+        return;
+
+    SSTour tour ( coords );
+    SSPlanetPtr pSun = SSGetPlanetPtr ( solsys[0] );
+
+    // Bright solar system objects in civil twilight, at least 10 degrees up.
+    // Each item's userData points to its minimum altitude, for checking below.
+
+    SSAngle twilightMinAlt = SSAngle::fromDegrees ( 10.0 );
+    if ( tour.setDuskToDawnWindow ( pSun, SSEvent::kSunCivilDawnDuskAlt ) )
+    {
+        cout << "Civil dusk: " << SSDate ( tour.getDusk() ).format ( "%Y/%m/%d %H:%M" ) << "  dawn: " << SSDate ( tour.getDawn() ).format ( "%Y/%m/%d %H:%M" ) << endl;
+        for ( int i : { 10, 1, 2, 4, 5, 6 } )
+            tour.addItem ( solsys[i], twilightMinAlt, 5.0, &twilightMinAlt );
+    }
+
+    // Faint planets and Messier objects in astronomical darkness, at least 15 degrees up.
+    // The messier vector deletes its objects when this function returns.
+
+    SSAngle darkMinAlt = SSAngle::fromDegrees ( 15.0 );
+    SSObjectVec messier;
+    int numMessier = SSImportObjectsFromCSV ( inputDir + "/DeepSky/Messier.csv", messier );
+    cout << "Imported " << numMessier << " Messier objects" << endl;
+
+    if ( tour.setDuskToDawnWindow ( pSun, SSEvent::kSunAstronomicalDawnDuskAlt ) )
+    {
+        cout << "Astro dusk: " << SSDate ( tour.getDusk() ).format ( "%Y/%m/%d %H:%M" ) << "  dawn: " << SSDate ( tour.getDawn() ).format ( "%Y/%m/%d %H:%M" ) << endl;
+        for ( int i : { 7, 8 } )
+            tour.addItem ( solsys[i], darkMinAlt, 5.0, &darkMinAlt );
+        for ( int i = 0; i < messier.size(); i++ )
+            tour.addItem ( messier[i], darkMinAlt, 5.0, &darkMinAlt );
+    }
+
+    tour.schedule();
+
+    // Print the schedule, and check each scheduled observation against the one before it
+    // and against the object's altitude at its start and end.
+
+    bool ok = true;
+    int numScheduled = 0;
+    double lastEnd = -INFINITY;
+    for ( int i = 0; i < tour.numItems(); i++ )
+    {
+        SSTour::Item &item = tour.getItem ( i );
+        string name = SSGetStarPtr ( item.object ) ? item.object->getIdentifier ( 0 ).toString() : item.object->getName ( 0 );
+        if ( isinf ( item.observingTime ) )
+        {
+            cout << formstr ( "  unscheduled  %s", name.c_str() ) << endl;
+            continue;
+        }
+
+        SSTime start = item.observingTime, end = SSTime ( start.jd + item.durationMinutes / SSTime::kMinutesPerDay, start.zone );
+        SSAngle minAlt = *(SSAngle *) item.userData;
+        double alts[2] = { 0, 0 };
+        SSTime times[2] = { start, end };
+        for ( int j = 0; j < 2; j++ )
+        {
+            coords.setTime ( times[j] );
+            item.object->computeEphemeris ( coords );
+            alts[j] = SSSpherical ( coords.transform ( kFundamental, kHorizon, item.object->getDirection() ) ).lat;
+        }
+
+        bool fine = start.jd >= lastEnd - 1.0e-9 && alts[0] >= minAlt - 1.0e-4 && alts[1] >= minAlt - 1.0e-4;
+        ok = ok && fine;
+        numScheduled++;
+        lastEnd = end.jd;
+        cout << formstr ( "  %s  %-8s %3.0f min  alt %4.1f -> %4.1f deg  %d visible interval(s)%s",
+                          SSDate ( SSTime ( start.jd + 0.5 / SSTime::kSecondsPerDay, start.zone ) ).format ( "%H:%M" ).c_str(),
+                          name.c_str(), item.durationMinutes, alts[0] * SSAngle::kDegPerRad, alts[1] * SSAngle::kDegPerRad,
+                          (int) item.visible.size(), fine ? "" : "  FAILED" ) << endl;
+    }
+    cout << numScheduled << " of " << tour.numItems() << " objects scheduled." << endl;
+    cout << ( ok ? "Tour checks passed." : "Tour checks FAILED." ) << endl << endl;
+}
+
 void TestEphemeris ( string inputDir, string outputDir )
 {
     cout << "Testing Solar System Ephemeris...\n";
@@ -546,6 +631,7 @@ void TestEphemeris ( string inputDir, string outputDir )
     coords.setLightTime ( true );
 
     TestEvents ( coords, solsys );
+    TestTour ( coords, solsys, inputDir );
     
     // Compute and print ephemeris of solar system objects.
     

@@ -75,6 +75,9 @@
     <ClCompile Include="..\..\SSCode\SSTime.cpp">
       <Filter>Source Files\SSCode</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\SSCode\SSTour.cpp">
+      <Filter>Source Files\SSCode</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\SSCode\SSTLE.cpp">
       <Filter>Source Files\SSCode</Filter>
     </ClCompile>
@@ -189,6 +192,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\SSCode\SSTime.hpp">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\SSCode\SSTour.hpp">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="..\..\SSCode\SSTLE.hpp">

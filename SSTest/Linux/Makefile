@@ -33,6 +33,7 @@ $(SOURCEDIR)/SSSerial.cpp \
 $(SOURCEDIR)/SSSocket.cpp \
 $(SOURCEDIR)/SSStar.cpp \
 $(SOURCEDIR)/SSTime.cpp \
+$(SOURCEDIR)/SSTour.cpp \
 $(SOURCEDIR)/SSTLE.cpp \
 $(SOURCEDIR)/SSUtilities.cpp \
 $(SOURCEDIR)/SSVector.cpp \
@@ -85,6 +86,7 @@ $(SOURCEDIR)/SSSerial.hpp\
 $(SOURCEDIR)/SSSocket.hpp \
 $(SOURCEDIR)/SSStar.hpp \
 $(SOURCEDIR)/SSTime.hpp \
+$(SOURCEDIR)/SSTour.hpp \
 $(SOURCEDIR)/SSTLE.hpp \
 $(SOURCEDIR)/SSUtilities.hpp \
 $(SOURCEDIR)/SSVector.hpp \

@@ -34,6 +34,7 @@
 		A3EBE0EF243AE4E800B47EAE /* SSIdentifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0CB243AE4E800B47EAE /* SSIdentifier.cpp */; };
 		A3EBE0F0243AE4E800B47EAE /* SSJPLDEphemeris.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0CC243AE4E800B47EAE /* SSJPLDEphemeris.cpp */; };
 		A3EBE0F1243AE4E800B47EAE /* SSTime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0CE243AE4E800B47EAE /* SSTime.cpp */; };
+		6E04F7C816C2645FCC651913 /* SSTour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 526A65B7E314A610AD15B728 /* SSTour.cpp */; };
 		A3EBE0F2243AE4E800B47EAE /* SSImportSKY2000.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0D0243AE4E800B47EAE /* SSImportSKY2000.cpp */; };
 		A3EBE0F3243AE4E800B47EAE /* SSTLE.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0D2243AE4E800B47EAE /* SSTLE.cpp */; };
 		A3EBE0F4243AE4E800B47EAE /* SSImportGJ.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3EBE0DB243AE4E800B47EAE /* SSImportGJ.cpp */; };
@@ -105,6 +106,7 @@
 		A3EBE0CC243AE4E800B47EAE /* SSJPLDEphemeris.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSJPLDEphemeris.cpp; sourceTree = "<group>"; };
 		A3EBE0CD243AE4E800B47EAE /* SSCoordinates.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSCoordinates.hpp; sourceTree = "<group>"; };
 		A3EBE0CE243AE4E800B47EAE /* SSTime.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSTime.cpp; sourceTree = "<group>"; };
+		526A65B7E314A610AD15B728 /* SSTour.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSTour.cpp; sourceTree = "<group>"; };
 		A3EBE0CF243AE4E800B47EAE /* SSImportGJ.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSImportGJ.hpp; sourceTree = "<group>"; };
 		A3EBE0D0243AE4E800B47EAE /* SSImportSKY2000.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSImportSKY2000.cpp; sourceTree = "<group>"; };
 		A3EBE0D1243AE4E800B47EAE /* SSImportHIP.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSImportHIP.hpp; sourceTree = "<group>"; };
@@ -117,6 +119,7 @@
 		E43326A96FAD48DF790A5627 /* SSContour.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSContour.hpp; sourceTree = "<group>"; };
 		A3EBE0D8243AE4E800B47EAE /* SSPlanet.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSPlanet.hpp; sourceTree = "<group>"; };
 		A3EBE0D9243AE4E800B47EAE /* SSTime.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSTime.hpp; sourceTree = "<group>"; };
+		5B77075DEC04418B6B2AEF17 /* SSTour.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSTour.hpp; sourceTree = "<group>"; };
 		A3EBE0DA243AE4E800B47EAE /* SSImportSKY2000.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSImportSKY2000.hpp; sourceTree = "<group>"; };
 		A3EBE0DB243AE4E800B47EAE /* SSImportGJ.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSImportGJ.cpp; sourceTree = "<group>"; };
 		A3EBE0DC243AE4E800B47EAE /* SSImportHIP.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSImportHIP.cpp; sourceTree = "<group>"; };
@@ -259,7 +262,9 @@
 				A3EBE0D7243AE4E800B47EAE /* SSStar.hpp */,
 				E43326A96FAD48DF790A5627 /* SSContour.hpp */,
 				A3EBE0CE243AE4E800B47EAE /* SSTime.cpp */,
+				526A65B7E314A610AD15B728 /* SSTour.cpp */,
 				A3EBE0D9243AE4E800B47EAE /* SSTime.hpp */,
+				5B77075DEC04418B6B2AEF17 /* SSTour.hpp */,
 				A3EBE0D2243AE4E800B47EAE /* SSTLE.cpp */,
 				A3EBE0DD243AE4E800B47EAE /* SSTLE.hpp */,
 				A3EBE0E1243AE4E800B47EAE /* SSUtilities.cpp */,
@@ -365,6 +370,7 @@
 				A351023524591C42006507E6 /* VSOP2013p9.cpp in Sources */,
 				A341DE57244CBBA000F4FB82 /* SSEvent.cpp in Sources */,
 				A3EBE0F1243AE4E800B47EAE /* SSTime.cpp in Sources */,
+				6E04F7C816C2645FCC651913 /* SSTour.cpp in Sources */,
 				A351023F24591C42006507E6 /* VSOP2013p2.cpp in Sources */,
 				A351023924591C42006507E6 /* VSOP2013p6.cpp in Sources */,
 				A3EBE0F9243AE4E800B47EAE /* SSUtilities.cpp in Sources */,

@@ -12,6 +12,7 @@
 		4703A8802404EF0800BDD11C /* SSVector.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A87E2404EF0800BDD11C /* SSVector.cpp */; };
 		4703A8832404EF3800BDD11C /* SSMatrix.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8822404EF3800BDD11C /* SSMatrix.cpp */; };
 		4703A8882404EF7F00BDD11C /* SSTime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8862404EF7F00BDD11C /* SSTime.cpp */; };
+		C90FBBEEF7E1761CAF989AE9 /* SSTour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 97224FB51443E255C291C2A7 /* SSTour.cpp */; };
 		A304AA8B2B105BC9003E50AA /* SSTetraTest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A304AA8A2B105BC9003E50AA /* SSTetraTest.cpp */; };
 		A304AA8C2B105BD6003E50AA /* SSAngle.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A87C2404EEEA00BDD11C /* SSAngle.cpp */; };
 		A304AA8D2B105BE0003E50AA /* SSVector.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A87E2404EF0800BDD11C /* SSVector.cpp */; };
@@ -60,6 +61,7 @@
 		A34D208F28D39FE90005A5F1 /* SSTLE.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A33E45B62438E7F900C15780 /* SSTLE.cpp */; };
 		A34D209028D3A0000005A5F1 /* SSFeature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 27706A4A2565BC5E003C221A /* SSFeature.cpp */; };
 		A34D209128D3A0100005A5F1 /* SSTime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8862404EF7F00BDD11C /* SSTime.cpp */; };
+		4D2B339AD197F03A844F9B10 /* SSTour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 97224FB51443E255C291C2A7 /* SSTour.cpp */; };
 		A34D209228D3A01E0005A5F1 /* SSOrbit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A358D99B24147D3E009078A6 /* SSOrbit.cpp */; };
 		A34D209328D3A0330005A5F1 /* SSMatrix.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8822404EF3800BDD11C /* SSMatrix.cpp */; };
 		A34D209428D3A04B0005A5F1 /* VSOP2013p4.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3C22D0E24574892004CE083 /* VSOP2013p4.cpp */; };
@@ -89,6 +91,7 @@
 		A3783D572B9CE01F007AD7E7 /* SSVector.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A87E2404EF0800BDD11C /* SSVector.cpp */; };
 		A3783D582B9CE0A9007AD7E7 /* SSUtilities.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A35D2B4824293BF80092DEA5 /* SSUtilities.cpp */; };
 		A3783D5A2B9CE126007AD7E7 /* SSTime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8862404EF7F00BDD11C /* SSTime.cpp */; };
+		BD83F6175815A54043AC473A /* SSTour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 97224FB51443E255C291C2A7 /* SSTour.cpp */; };
 		A3783D5B2B9CE445007AD7E7 /* SSMatrix.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8822404EF3800BDD11C /* SSMatrix.cpp */; };
 		A3783D5C2B9CE451007AD7E7 /* SSOrbit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A358D99B24147D3E009078A6 /* SSOrbit.cpp */; };
 		A378CE9B243A482000F4B018 /* SSTest.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A378CE9A243A482000F4B018 /* SSTest.cpp */; };
@@ -170,7 +173,9 @@
 		4703A8812404EF3800BDD11C /* SSMatrix.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSMatrix.hpp; sourceTree = "<group>"; };
 		4703A8822404EF3800BDD11C /* SSMatrix.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSMatrix.cpp; sourceTree = "<group>"; };
 		4703A8862404EF7F00BDD11C /* SSTime.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSTime.cpp; sourceTree = "<group>"; };
+		97224FB51443E255C291C2A7 /* SSTour.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = SSTour.cpp; sourceTree = "<group>"; };
 		4703A8872404EF7F00BDD11C /* SSTime.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSTime.hpp; sourceTree = "<group>"; };
+		2BCEB55CD4F1E839555088BB /* SSTour.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = SSTour.hpp; sourceTree = "<group>"; };
 		A304AA832B105B6B003E50AA /* SSTetraTest */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; includeInIndex = 0; path = SSTetraTest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A304AA8A2B105BC9003E50AA /* SSTetraTest.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = SSTetraTest.cpp; path = ../SSTetraTest.cpp; sourceTree = "<group>"; };
 		A304AA912B105D33003E50AA /* svdcmp.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = svdcmp.c; sourceTree = "<group>"; };
@@ -403,7 +408,9 @@
 				A30545C7241EF45000197F8A /* SSStar.hpp */,
 				C6CC4B832F7DEFF5083C027C /* SSContour.hpp */,
 				4703A8862404EF7F00BDD11C /* SSTime.cpp */,
+				97224FB51443E255C291C2A7 /* SSTour.cpp */,
 				4703A8872404EF7F00BDD11C /* SSTime.hpp */,
+				2BCEB55CD4F1E839555088BB /* SSTour.hpp */,
 				A33E45B62438E7F900C15780 /* SSTLE.cpp */,
 				A33E45B72438E7F900C15780 /* SSTLE.hpp */,
 				A35D2B4824293BF80092DEA5 /* SSUtilities.cpp */,
@@ -611,6 +618,7 @@
 				A388CCDC24CF7EAB009EA2CA /* SSView.cpp in Sources */,
 				A36F9198240979770038FE04 /* SSCoordinates.cpp in Sources */,
 				4703A8882404EF7F00BDD11C /* SSTime.cpp in Sources */,
+				C90FBBEEF7E1761CAF989AE9 /* SSTour.cpp in Sources */,
 				A35D2B4A24293BF80092DEA5 /* SSUtilities.cpp in Sources */,
 				A35D2B50242951D30092DEA5 /* SSImportSKY2000.cpp in Sources */,
 				A36B14BE263785E20058BF62 /* SSImportWDS.cpp in Sources */,
@@ -642,6 +650,7 @@
 				A33DE0FA302176C60055EB20 /* SSJPLDEphemeris.cpp in Sources */,
 				A33DE0F8302176980055EB20 /* SSFeature.cpp in Sources */,
 				A3783D5A2B9CE126007AD7E7 /* SSTime.cpp in Sources */,
+				BD83F6175815A54043AC473A /* SSTour.cpp in Sources */,
 				A33DE0FB302176D20055EB20 /* SSMoonEphemeris.cpp in Sources */,
 				A33DE0F9302176AD0055EB20 /* SSConstellation.cpp in Sources */,
 				A33DE0F2302176220055EB20 /* SSPlanet.cpp in Sources */,
@@ -691,6 +700,7 @@
 				A34D209228D3A01E0005A5F1 /* SSOrbit.cpp in Sources */,
 				A318E1B12CD5785A00B6A67C /* MountSimulator.cpp in Sources */,
 				A34D209128D3A0100005A5F1 /* SSTime.cpp in Sources */,
+				4D2B339AD197F03A844F9B10 /* SSTour.cpp in Sources */,
 				A34D209528D3A04B0005A5F1 /* VSOP2013p6.cpp in Sources */,
 				A34D208F28D39FE90005A5F1 /* SSTLE.cpp in Sources */,
 				A34D208B28D39FA80005A5F1 /* SSCoordinates.cpp in Sources */,
