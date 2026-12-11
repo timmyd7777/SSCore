@@ -542,6 +542,14 @@ SSDoubleStarPtr SSFindWDSStar ( SSHTM &wdsHTM, SSSpherical coords, char comp, ch
             return pWDStar;
         }
         
+        // If component matches first char of WDS component string like "A,BC" or "A,CD" (but not "A,Ba"), component is primary
+
+        if ( compsWD.length() == 4 && compsWD[0] == comp && compsWD[1] == ',' && compsWD[2] > comp && compsWD[3] > compsWD[2] && compsWD[3] < 'a' )
+        {
+            prim = comp;
+            return pWDStar;
+        }
+        
         // If component matches last char of WDS component string, component is secondary.
         
         if ( compsWD.back() == comp )
