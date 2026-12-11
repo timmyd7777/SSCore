@@ -551,15 +551,6 @@ string escape_csv ( string str )
     return "\"" + str + "\"";
 }
 
-// Returns the suffix of str beginning with its first digit at or after start.
-// Returns an empty string when no digit occurs at or after start.
-
-string numeric_substr ( const string &str, size_t start )
-{
-    size_t pos = str.find_first_of ( "0123456789", start );
-    return pos == string::npos ? "" : str.substr ( pos );
-}
-
 // Converts string to 32-bit signed integer.
 // Avoids throwing exceptions, unlike stoi().
 // Returns zero if string cannot be converted.

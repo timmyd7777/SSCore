@@ -449,12 +449,6 @@ static string strip_component ( string &name )
     if ( name.length() < 1 )
         return name;
 
-    // SPECIAL CASE for Fomalhaut: The 10pc sample's "alf PsA" ends in a constellation abbreviation,
-    // not a component letter. No other stars in the current 10pc sample have this problem!
-    
-    if ( name == "alf PsA" || name == "alp PsA" )
-        return cleanHIPNameString ( name );
-    
     char c = name.back();
     if ( c == 'A' || c == 'B' || c == 'C' || c == 'D' )
         name.erase ( name.length() - 1 );
@@ -571,17 +565,25 @@ int SSImport10pcSample ( const string &filename, SSIdentifierNameMap &starNames,
         vector<SSIdentifier> idents;
         bool allowIdents = true;
         
-        string sys_name = strip_component ( fields[2] );
-        add_name ( sys_name, allowIdents, idents, names );
+        // The 10pc system, object, and SIMBAD names for Fomalhaut all contain "alf PsA",
+        // which erroneously generates "alpha Ps" via strip_component(). This special case
+        // avoids that for all three Fomalhaut components, so only Fomalhaut A gets the
+        // Bayer identifier "alpha PsA" and common name "Fomalhaut" from its SKY2000 match.
 
-        string obj_name = strip_component ( fields[4] );
-        add_name ( obj_name, allowIdents, idents, names );
-        
-        string simbad_name = strip_component ( fields[39] );
-        add_name ( simbad_name, allowIdents, idents, names );
+        if ( fields[2] != "alf PsA" )
+        {
+            string sys_name = strip_component ( fields[2] );
+            add_name ( sys_name, allowIdents, idents, names );
 
-        string common_name = strip_component ( fields[40] );
-        add_name ( common_name, allowIdents, idents, names );
+            string obj_name = strip_component ( fields[4] );
+            add_name ( obj_name, allowIdents, idents, names );
+
+            string simbad_name = strip_component ( fields[39] );
+            add_name ( simbad_name, allowIdents, idents, names );
+
+            string common_name = strip_component ( fields[40] );
+            add_name ( common_name, allowIdents, idents, names );
+        }
 
         // Get GAIA DR3, GJ, HD, HIP identifiers
 

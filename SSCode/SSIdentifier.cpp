@@ -331,12 +331,18 @@ string gcvs_to_string ( uint64_t n )
     return "";
 }
 
+// Converts a signed Durchmusterung zone and positive star number to an identifier value.
+// Returns zero if str lacks either number, including when punctuation interrupts the number.
 uint64_t string_to_dm ( string str )
 {
     char     sign = 0, suffix = 0;
     int      zone = 0, num = 0;
     
-    sscanf ( str.c_str(), "%c%d%d%c", &sign, &zone, &num, &suffix );
+    // Require both numbers so a degree sign between them cannot create a star numbered zero.
+
+    int fields = sscanf ( str.c_str(), "%c%d%d%c", &sign, &zone, &num, &suffix );
+    if ( fields < 3 || ( sign != '+' && sign != '-' ) || num <= 0 )
+        return 0;
 
     if ( sign == '+' )
         sign = 1;
@@ -653,40 +659,40 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
 
     size_t len = str.length();
 
-    // if string begins with "Mel", attempt to parse a Melotte open cluster identifier
+    // If string begins with "Mel", attempt to parse a Melotte open cluster identifier.
     // Parse Mel before M so "Mel 22" does not parse as "M 22".
 
     if ( compare ( str, "Mel", 3, casesens ) == 0 && len > 3 )
     {
-        size_t mel = strtoint ( numeric_substr ( str, 3 ) );
+        size_t mel = strtoint ( str.substr ( 3, len - 3 ) );
         if ( mel > 0 )
             return SSIdentifier ( kCatMel, mel );
     }
 
     // if string begins with "M", attempt to parse a Messier number
     
-    if ( compare ( str, "M", 1, casesens ) == 0 )
+    if ( compare ( str, "M", 1, casesens ) == 0 && len > 1 )
     {
-        uint64_t m = strtoint ( numeric_substr ( str, 1 ) );
+        uint64_t m = strtoint ( str.substr ( 1, len - 1 ) );
         if ( m > 0 && m <= 110 )
             return SSIdentifier ( kCatMessier, m );
     }
 
-    // if string begins with "Ced", attempt to parse a Cederblad number.
+    // If string begins with "Ced", attempt to parse a Cederblad number.
     // Parse Ceder before C so "Ced 19c" does not parse as "C 19".
 
     if ( compare ( str, "Ced", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t ced = string_to_ced ( numeric_substr ( str, 3 ) );
+        uint64_t ced = string_to_ced ( str.substr ( 3, len - 3 ) );
         if ( ced )
             return SSIdentifier ( kCatCed, ced );
     }
 
     // if string begins with "C", attempt to parse a Caldwell number
     
-    if ( compare ( str, "C", 1, casesens ) == 0 )
+    if ( compare ( str, "C", 1, casesens ) == 0 && len > 1 )
     {
-        uint64_t c = strtoint ( numeric_substr ( str, 1 ) );
+        uint64_t c = strtoint ( str.substr ( 1, len - 1 ) );
         if ( c > 0 && c <= 109 )
             return SSIdentifier ( kCatCaldwell, c );
     }
@@ -695,7 +701,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "NGC", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t ngc = string_to_ngcic ( numeric_substr ( str, 3 ), 7840 );
+        uint64_t ngc = string_to_ngcic ( str.substr ( 3, len - 3 ), 7840 );
         if ( ngc )
             return SSIdentifier ( kCatNGC, ngc );
     }
@@ -704,25 +710,26 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "IC", 2, casesens ) == 0 && len > 2 )
     {
-        uint64_t ic = string_to_ngcic ( numeric_substr ( str, 2 ), 5386 );
+        uint64_t ic = string_to_ngcic ( str.substr ( 2, len - 2 ), 5386 );
         if ( ic )
             return SSIdentifier ( kCatIC, ic );
     }
 
-    // if string begins with "Tr", attempt to parse a Trumpler open cluster identifier
+    // If string begins with "Tr", attempt to parse a Trumpler open cluster identifier.
 
     if ( compare ( str, "Tr", 2, casesens ) == 0 && len > 2 )
     {
-        uint64_t tr = strtoint ( numeric_substr ( str, 2 ) );
+        uint64_t tr = strtoint ( str.substr ( 2, len - 2 ) );
         if ( tr > 0 )
             return SSIdentifier ( kCatTr, tr );
     }
 
-    // if string begins with "Sh2", attempt to parse a Sharpless bright nebula identifier
+    // if string begins with "Sh2", attempt to parse a Sharpless bright nebula identifier.
+    // If the character after "Sh2" is a separator, skip it to parse strings like "Sh2-155" correctly.
     
-    if ( compare ( str, "Sh2", 3, casesens ) == 0 && len > 3 )
+    if ( compare ( str, "Sh2", 3, casesens ) == 0 && len > 4 && ( str[3] == ' ' || str[3] == '-' ) )
     {
-        uint64_t sh2 = strtoint ( numeric_substr ( str, 3 ) );
+        uint64_t sh2 = strtoint ( str.substr ( 4, len - 4 ) );
         if ( sh2 > 0 )
             return SSIdentifier ( kCatSh2, sh2 );
     }
@@ -731,7 +738,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "LBN", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t lbn = strtoint ( numeric_substr ( str, 3 ) );
+        uint64_t lbn = strtoint ( str.substr ( 3, len - 3 ) );
         if ( lbn > 0 )
             return SSIdentifier ( kCatLBN, lbn );
     }
@@ -740,7 +747,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "LDN", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t ldn = strtoint ( numeric_substr ( str, 3 ) );
+        uint64_t ldn = strtoint ( str.substr ( 3, len - 3 ) );
         if ( ldn > 0 )
             return SSIdentifier ( kCatLDN, ldn );
     }
@@ -749,7 +756,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "PNG", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t png = string_to_pngpk ( numeric_substr ( str, 3 ) );
+        uint64_t png = string_to_pngpk ( str.substr ( 3, len - 3 ) );
         if ( png )
             return SSIdentifier ( kCatPNG, png );
     }
@@ -758,7 +765,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "PK", 2, casesens ) == 0 && len > 2 )
     {
-        uint64_t pk = string_to_pngpk ( numeric_substr ( str, 2 ) );
+        uint64_t pk = string_to_pngpk ( str.substr ( 2, len - 2 ) );
         if ( pk )
             return SSIdentifier ( kCatPK, pk );
     }
@@ -767,7 +774,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "PGC", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t pgc = strtoint ( numeric_substr ( str, 3 ) );
+        uint64_t pgc = strtoint ( str.substr ( 3, len - 3 ) );
         if ( pgc )
             return SSIdentifier ( kCatPGC, pgc );
     }
@@ -776,7 +783,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "UGCA", 4, casesens ) == 0 && len > 4 )
     {
-        uint64_t ugca = strtoint ( numeric_substr ( str, 4 ) );
+        uint64_t ugca = strtoint ( str.substr ( 4, len - 4 ) );
         if ( ugca )
             return SSIdentifier ( kCatUGCA, ugca );
     }
@@ -785,7 +792,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "UGC", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t ugc = string_to_ngcic ( numeric_substr ( str, 3 ), 12921 );
+        uint64_t ugc = string_to_ngcic ( str.substr ( 3, len - 3 ), 12921 );
         if ( ugc )
             return SSIdentifier ( kCatUGC, ugc );
     }
@@ -794,54 +801,54 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "HR", 2, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 2 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatHR, stoi ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatHR, stoi ( str.substr ( pos, len - pos ) ) );
     }
     
     // if string begins with "HD", attempt to parse a Henry Draper catalog identifier
     
     if ( compare ( str, "HD", 2, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 2 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatHD, stoi ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatHD, stoi ( str.substr ( pos, len - pos ) ) );
     }
 
     // if string begins with "SAO", attempt to parse a Smithsonian Astrophyiscal Observatory catalog identifier
     
     if ( compare ( str, "SAO", 3, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 3 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatSAO, stoi ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatSAO, stoi ( str.substr ( pos, len - pos ) ) );
     }
 
     // if string begins with "HIP", attempt to parse a Hipparcos catalog identifier
     
     if ( compare ( str, "HIP", 3, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 3 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatHIP, stoi ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatHIP, stoi ( str.substr ( pos, len - pos ) ) );
     }
 
     // if string begins with "TYC", attempt to parse a Tycho catalog identifier
     
     if ( compare ( str, "TYC", 3, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 3 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatTYC, string_to_tyc ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatTYC, string_to_tyc ( str.substr ( pos, len - pos ) ) );
     }
 
     // if string begins with "GAIA", attempt to parse a GAIA catalog identifier
     
     if ( compare ( str, "GAIA", 4, casesens ) == 0 )
     {
-        string numeric = numeric_substr ( str, 4 );
-        if ( ! numeric.empty() )
-            return SSIdentifier ( kCatGAIA, stoll ( numeric ) );
+        size_t pos = str.find_first_of ( "0123456789" );
+        if ( pos != string::npos )
+            return SSIdentifier ( kCatGAIA, stoll ( str.substr ( pos, len - pos ) ) );
     }
 
     // if string begins with "BD" or "SD", attempt to parse a Bonner Durchmusterung catalog identifier
@@ -851,7 +858,11 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     {
         size_t pos = str.find_first_of ( "+-" );
         if ( pos != string::npos )
-            return SSIdentifier ( kCatBD, string_to_dm ( str.substr ( pos, len - pos ) ) );
+        {
+            uint64_t dm = string_to_dm ( str.substr ( pos, len - pos ) );
+            if ( dm )
+                return SSIdentifier ( kCatBD, dm );
+        }
     }
 
     // if string begins with "CD", attempt to parse a Bonner Durchmusterung catalog identifier
@@ -860,7 +871,11 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     {
         size_t pos = str.find_first_of ( "+-" );
         if ( pos != string::npos )
-            return SSIdentifier ( kCatCD, string_to_dm ( str.substr ( pos, len - pos ) ) );
+        {
+            uint64_t dm = string_to_dm ( str.substr ( pos, len - pos ) );
+            if ( dm )
+                return SSIdentifier ( kCatCD, dm );
+        }
     }
 
     // if string begins with "CP", attempt to parse a Bonner Durchmusterung catalog identifier
@@ -869,14 +884,18 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     {
         size_t pos = str.find_first_of ( "+-" );
         if ( pos != string::npos )
-            return SSIdentifier ( kCatCP, string_to_dm ( str.substr ( pos, len - pos ) ) );
+        {
+            uint64_t dm = string_to_dm ( str.substr ( pos, len - pos ) );
+            if ( dm )
+                return SSIdentifier ( kCatCP, dm );
+        }
     }
 
     // if string begins with "WDS", attempt to parse a Washington Double Star catalog identifier
     
     if ( compare ( str, "WDS", 3, casesens ) == 0 && len > 3 )
     {
-        uint64_t wds = string_to_wds ( numeric_substr ( str, 3 ) );
+        uint64_t wds = string_to_wds ( str.substr ( 3, len - 3 ) );
         if ( wds )
             return SSIdentifier ( kCatWDS, wds );
     }
@@ -885,7 +904,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( ( compare ( str, "GJ", 2, casesens ) == 0 || compare ( str, "Gl", 2, casesens ) == 0 || compare ( str, "NN", 2, casesens ) == 0 || compare ( str, "Wo", 2, casesens ) == 0 ) && len > 2 )
     {
-        uint64_t gj = string_to_gj ( numeric_substr ( str, 2 ) );
+        uint64_t gj = string_to_gj ( str.substr ( 2, len - 2 ) );
         if ( gj )
             return SSIdentifier ( kCatGJ, gj );
     }
@@ -894,7 +913,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "G", 1, casesens ) == 0 && len > 3 )
     {
-        uint64_t glp = string_to_glp ( numeric_substr ( str, 1 ) );
+        uint64_t glp = string_to_glp ( str.substr ( 1, len - 1 ) );
         if ( glp )
             return SSIdentifier ( kCatGiclas, glp );
     }
@@ -903,7 +922,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "LP", 2, casesens ) == 0 && len > 3 )
     {
-        uint64_t glp = string_to_glp ( numeric_substr ( str, 2 ) );
+        uint64_t glp = string_to_glp ( str.substr ( 2, len - 2 ) );
         if ( glp )
             return SSIdentifier ( kCatLP, glp );
     }
@@ -912,7 +931,7 @@ SSIdentifier SSIdentifier::fromString ( const string &str, SSObjectType type, bo
     
     if ( compare ( str, "L", 1, casesens ) == 0 && len > 3 )
     {
-        uint64_t glp = string_to_glp ( numeric_substr ( str, 1 ) );
+        uint64_t glp = string_to_glp ( str.substr ( 1, len - 1 ) );
         if ( glp )
             return SSIdentifier ( kCatLuyten, glp );
     }

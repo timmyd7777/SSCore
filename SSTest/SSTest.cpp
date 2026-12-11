@@ -325,6 +325,73 @@ void TestStars ( string inputDir, string outputDir )
     cout << endl;
 }
 
+// Checks that deep-sky and star identifiers parse without mistaking one
+// catalog prefix or constellation abbreviation for another.
+// Returns true if all identifier cases match their expected catalog and number.
+
+bool TestIdentifiers ( void )
+{
+    vector<pair<string,SSIdentifier>> cases =
+    {
+        // positive test cases: these strings are expected to parse!
+
+        { "M 42", SSIdentifier ( kCatMessier, 42 ) },
+        { "C 50", SSIdentifier ( kCatCaldwell, 50 ) },
+        { "CD -37 15972", SSIdentifier ( kCatCD, 37159720 ) },
+        { "CD -47 1297", SSIdentifier ( kCatCD, 47012970 ) },
+        { "BD +29 1824", SSIdentifier ( kCatBD, 129018240 ) },
+        { "CP -60 5483", SSIdentifier ( kCatCP, 60054830 ) },
+        { "alpha2 Cen", SSIdentifier ( kCatBayer, 190012 ) },
+        { "mu Cep", SSIdentifier ( kCatBayer, 200120 ) },
+        { "MU Cep", SSIdentifier ( kCatGCVS, 200283 ) },
+        { "9 CMa", SSIdentifier ( kCatFlamsteed, 140009 ) },
+        { "R And", SSIdentifier ( kCatGCVS, 10001 ) },
+        { "HR 3475", SSIdentifier ( kCatHR, 3475 ) },
+        { "HD 29012", SSIdentifier ( kCatHD, 29012 ) },
+        { "Mel 22", SSIdentifier ( kCatMel, 22 ) },
+        { "Tr 14", SSIdentifier ( kCatTr, 14 ) },
+        { "Ced 19c", SSIdentifier ( kCatCed, 1903 ) },
+        { "Sh2 155", SSIdentifier ( kCatSh2, 155 ) },
+        { "Sh2-155", SSIdentifier ( kCatSh2, 155 ) },
+
+        // negative test cases below: these strings are not expected to parse!
+
+        { "Melotte 22", SSIdentifier() },
+        { "Trumpler 14", SSIdentifier() },
+        { "Cederblad 19c", SSIdentifier() },
+        { "Messier 42", SSIdentifier() },
+        { "Celestron 50", SSIdentifier() },
+        { "Tricky 14", SSIdentifier() },
+        { "Sh2155", SSIdentifier() },
+        { u8"CD -47° 1297", SSIdentifier() },
+        { "CD -47 0", SSIdentifier() },
+        { u8"BD +29° 1824", SSIdentifier() },
+        { u8"CP -60° 5483", SSIdentifier() },
+        { "alpha2 Cnx", SSIdentifier() },
+        { "9 CMx", SSIdentifier() },
+        { "R Anz", SSIdentifier() },
+        { "MU Cex", SSIdentifier() },
+        { "mu Cex", SSIdentifier() }
+    };
+
+    for ( const auto &test : cases )
+    {
+        SSIdentifier actual = SSIdentifier::fromString ( test.first );
+        if ( uint64_t ( actual ) != uint64_t ( test.second ) )
+        {
+            cerr << "Identifier parsing failed for " << test.first << endl << endl;
+            return false;
+        }
+    }
+
+    cout << "Passed " << cases.size() << " identifier parsing cases." << endl << endl;
+    return true;
+}
+
+// Imports deep-sky data from inputDir, reports catalog and contour counts,
+// and writes CSV exports to outputDir when an output directory is provided.
+// Returns nothing; missing input files are reported through import counts.
+
 void TestDeepSky ( string inputDir, string outputDir )
 {
     cout << "Testing Deep Sky Object data import/export...\n";
@@ -910,6 +977,7 @@ int main ( int argc, const char *argv[] )
     TestJPLDEphemeris ( inpath );
     TestSolarSystem ( inpath, outpath );
     TestConstellations ( inpath, outpath );
+    TestIdentifiers();
     TestStars ( inpath, outpath );
     TestDeepSky ( inpath, outpath );
 
