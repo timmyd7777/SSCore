@@ -7,7 +7,7 @@ SSCore is written in highly portable, modern C++.  It has been tested on MacOS, 
 
 This repository also includes simple test programs which serve as examples of how to use the API. Build environments for MacOS, iOS, Android, Windows, Linux, and Emscripten are included. The iOS version includes a plain C wrapper for the C++ classes which makes them useable from Swift. The Android version contains Java wrappers and JNI code which allows the C++ classes to be called from either a Java- or Kotlin-based Android environment.
 
-For an example of what you can build with SSCore, see [Nanoverse](https://southernstars.com/nanoverse), Southern Stars' app for animated 3D sky simulation and telescope control. The web version runs in any modern browser at:
+For an example of what you can build with SSCore, see [Nanoverse](https://southernstars.com/nanoverse/), Southern Stars' app for animated 3D sky simulation and telescope control. The web version runs in any modern browser at:
 
 [https://southernstars.com/nanoverse/](https://southernstars.com/nanoverse/)
 
