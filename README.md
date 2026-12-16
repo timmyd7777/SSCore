@@ -1,11 +1,15 @@
 SSCore
 ======
 
-**SSCore** is Southern Stars' astronomical core code, data, and telescope control library. It contains routines for astronomical calculations like time conversion, coordinate transformation, orbital mechanics, lunar and planetary position computation. It also contains functions for importing, storing, and combining data from a variety of astronomical catalogs. SSCore now includes code for controlling common amateur astronomical telescope mounts from Meade, Celestron, SkyWatcher, and Orion! The world's largest telescope manufacturer, [Celestron](www.celestron.com), has commercially licensed SSCore for use with its products.
+**SSCore** is Southern Stars' astronomical core code, data, and telescope control library. It contains routines for astronomical calculations like time conversion, coordinate transformation, orbital mechanics, lunar and planetary position computation. It also contains functions for importing, storing, and combining data from a variety of astronomical catalogs. SSCore now includes code for controlling common amateur astronomical telescope mounts from Meade, Celestron, SkyWatcher, and Orion! The world's largest telescope manufacturer, [Celestron](https://www.celestron.com/), has commercially licensed SSCore for use with its products.
 
 SSCore is written in highly portable, modern C++.  It has been tested on MacOS, iOS, Android, Linux, Windows, and web browsers, via [Emscripten](https://emscripten.org).  It uses common STL types and language features (string, vector, map; operator overloading) and stack-based memory management wherever possible to produce compact, highly efficient, optimized code.
 
 This repository also includes simple test programs which serve as examples of how to use the API. Build environments for MacOS, iOS, Android, Windows, Linux, and Emscripten are included. The iOS version includes a plain C wrapper for the C++ classes which makes them useable from Swift. The Android version contains Java wrappers and JNI code which allows the C++ classes to be called from either a Java- or Kotlin-based Android environment.
+
+For an example of what you can build with SSCore, see [Nanoverse](https://southernstars.com/nanoverse), Southern Stars' app for animated 3D sky simulation and telescope control. The web version runs in any modern browser at:
+
+[https://southernstars.com/nanoverse/](https://southernstars.com/nanoverse/)
 
 License
 -------
@@ -124,3 +128,4 @@ Version History
 - **Version 2.1** - 8 Aug 2026: Added consolidated Satellites.csv file with data for all ~34K satellites from CelesTrak and N2YO data, magnitudes from McCants and SCORE, and amateur radio data from Mineo Wakita (Je9PEL).
 - **Version 2.11** - 18 Aug 2026: Added Comets.csv and Asteroids-13.csv file with data for ~4200 comets and ~20000 asteroids to H mag 13 from JPL and the MPC. Reorganized asteroid and comet data; added CSV column headers.
 - **Version 2.2** - 25 Nov 2026: Added GCAT satellite data; corrected penumbra calculation and ellipsoidal planet surface visibility; added JUPOS GRS longitude 1964-2027 CSV data; fixed HTM region multithreaded loading and memory leak. Tetra3 plate solver accepts multiple databases and has slightly improved accuracy; add SSCoordinates airmass calculation.
+- **Version 2.3** - 15 Dec 2026: Added SSTour for generating an observing schedule customized for a particular night and location, and SSTime::getLocalNoon(). Added SSContour for reading nebula contours. Added Melotte, Cederblad, and Trumpler catalog identifiers; fixed Sh2 and other identifier parsing bugs; added more NGC/IC object names. Improved WDS double star matching; fixed Fomalhaut in nearby-star data. Fixed Windows file path handling.
