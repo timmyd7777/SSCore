@@ -982,7 +982,7 @@ SSMount::Error SSCelestronMount::getTrackingMode ( TrackingMode &mode )
         mode = kAltAzTracking;
     else if ( output[0] == 2 )
         mode = kEquNorthTracking;
-    else if ( output[0] == 2 )
+    else if ( output[0] == 3 )
         mode = kEquSouthTracking;
     else
         mode = kUnknownTracking;
@@ -1023,11 +1023,22 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
     // SynScan controllers return a 6-character version string terminated by a '#'.
     // NexStar hand controllers return a 3-character version string with no terminator.
 
+    // With some USB-serial adapters (like the one built into NexStar+ hand controllers), the first command
+    // or response after opening the port can be lost. So try a few times, with short timeouts at first.
+
     char output[10] = { 0 };
-    if ( _protocol == kCelestronNexStar )
-        err = command ( "V#", 0, output, 3, 0 );
-    else
-        err = command ( "V#", 0, output, 7, '#' );
+    const int timeouts[] = { 1000, 1000, _timeout };    // milliseconds
+    for ( int timeout : timeouts )
+    {
+        memset ( output, 0, sizeof ( output ) );
+        if ( _protocol == kCelestronNexStar )
+            err = command ( "V#", 0, output, 3, 0, timeout );
+        else
+            err = command ( "V#", 0, output, 7, '#', timeout );
+        
+        if ( err != kTimedOut )
+            break;
+    }
 
     if ( err != kSuccess )
         return err;
@@ -1303,13 +1314,13 @@ SSMount::Error SSCelestronMount::sync ( SSAngle ra, SSAngle dec )
 
 SSMount::Error SSCelestronMount::setTime ( SSTime time )
 {
-    SSDate date ( time );
-    
-    // if daylight savings time, adjust time zone to standard
+    // Controller stores standard time zone as whole hours, and daylight savings time as a separate flag.
+    // For fractional time zones, round down and send local time in that zone, so UTC is still correct.
     
     bool dst = _coords.isDST();
-    if ( dst )
-        time.zone -= 1.0;
+    int zone = floor ( time.zone - dst );
+    time.zone = zone + dst;
+    SSDate date ( time );
     
     // format input command string
     
@@ -1322,7 +1333,7 @@ SSMount::Error SSCelestronMount::setTime ( SSTime time )
     input[4] = date.month;
     input[5] = date.day;
     input[6] = date.year % 100;
-    input[7] = time.zone; //  >= 0.0 ? time.zone : 256 - time.zone;
+    input[7] = zone;    // negative zones are sent as 256 + zone; convert from int, since negative double to unsigned char is undefined
     input[8] = dst;
 
     // Send date/time/zone to mount; return error code
@@ -1339,7 +1350,7 @@ SSMount::Error SSCelestronMount::setSite ( SSSpherical site )
     // Compute latitude, longitude degrees/minutes/seconds
 
     SSDegMinSec lat ( site.lat );
-    SSDegMinSec lon ( site.lon );
+    SSDegMinSec lon ( SSAngle ( modpi ( site.lon ) ) );
     
     // format command input string
     
@@ -1366,12 +1377,21 @@ SSMount::Error SSCelestronMount::setSite ( SSSpherical site )
 
 SSMount::Error SSCelestronMount::getTime ( SSTime &time )
 {
+    // Response is 8 binary bytes followed by '#'. Read by length, not terminator,
+    // because any of the binary bytes can equal '#' (35).
+    
     char output[10] = { 0 };
-    Error err = command ( "h", 0, output, 10, '#' );
+    Error err = command ( "h", 0, output, 9, 0 );
     if ( err )
         return err;
+    
+    if ( output[8] != '#' )
+        return kInvalidOutput;
 
-    SSDate date ( kGregorian, output[6] + output[7], output[5] + 2000, output[3], output[4], output[0], output[1], output[2] );
+    // Time zone is a signed byte, but char may be unsigned (on ARM Linux and Android).
+    
+    int zone = (signed char) output[6];
+    SSDate date ( kGregorian, zone + output[7], output[5] + 2000, output[3], output[4], output[0], output[1], output[2] );
     time = SSTime ( date );
     return kSuccess;
 }
@@ -1381,12 +1401,20 @@ SSMount::Error SSCelestronMount::getTime ( SSTime &time )
 
 SSMount::Error SSCelestronMount::getSite ( SSSpherical &site )
 {
+    // Response is 8 binary bytes followed by '#'. Read by length, not terminator,
+    // because any of the binary bytes can equal '#' (35).
+    
     char output[10] = { 0 };
-    Error err = command ( "w", 0, output, 10, '#' );
+    Error err = command ( "w", 0, output, 9, 0 );
     if ( err )
         return err;
+    
+    if ( output[8] != '#' )
+        return kInvalidOutput;
 
-    SSDegMinSec lon ( output[7] ? '-' : '+', output[4], output[5], output[6] );
+    // Longitude degrees can exceed 127, but char may be signed.
+    
+    SSDegMinSec lon ( output[7] ? '-' : '+', (unsigned char) output[4], output[5], output[6] );
     SSDegMinSec lat ( output[3] ? '-' : '+', output[0], output[1], output[2] );
     
     site = SSSpherical ( SSAngle ( lon ), SSAngle ( lat ) );
@@ -1556,7 +1584,16 @@ SSMount::Error SSMeadeMount::slew ( SSAngle ra, SSAngle dec )
 
 SSMount::Error SSMeadeMount::stop ( void )
 {
-    return command ( ":Q#", 0, nullptr, 0, 0 );
+    Error err = command ( ":Q#", 0, nullptr, 0, 0 );
+    if ( err )
+        return err;
+    
+    // Clear slewing state here, because slewing() can't detect a stopped GoTo on LX-200 mounts:
+    // it only compares the current position to the GoTo target.
+    
+    _slewRate[ kAzmRAAxis ] = _slewRate[ kAltDecAxis ] = 0;
+    _slewing = false;
+    return kSuccess;
 }
 
 // Syncs mount on the specified RA/Dec in J2000 mean equatorial (fundamental) coordinates.
@@ -2743,7 +2780,7 @@ SSMount::Error SSCelestronAUXMount::slewing ( bool &status )
     for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
     {
         uint8_t len = 0, data[256] = { 0 };
-        Error err = commandAUXDevice ( kMCGotoDone, kAzimuthMC, 0, nullptr, len, data );
+        Error err = commandAUXDevice ( kMCGotoDone, kAzimuthMC + axis, 0, nullptr, len, data );
         if ( err != kSuccess )
             return err;
         
