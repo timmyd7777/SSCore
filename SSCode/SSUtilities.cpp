@@ -13,6 +13,8 @@
 #ifdef _MSC_VER
 #include <windows.h>
 #include <direct.h>
+#include <icu.h>                    // ICU, built into Windows 10 version 1903 and later
+#pragma comment(lib, "icu.lib")
 #else
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -814,17 +816,104 @@ double clocksec_since ( double &start )
     return since;
 }
 
-// Returns current system time zone offset in hours east of UTC.
+#ifdef _MSC_VER
+
+// On Windows, the C runtime's TZ variable only understands POSIX-style zones ("PST8PDT"), not IANA zone
+// names: it parses "Australia/Sydney" as a UTC+0 zone with US daylight saving rules. So on Windows we
+// store the IANA zone name here, and get its offset and daylight saving rules from the ICU library
+// built into Windows 10 version 1903 and later. An empty name means the system time zone.
+
+static string _timezonename;    // current IANA time zone name, or empty for the system time zone
+
+// Opens an ICU calendar for the current IANA time zone name (_timezonename), set to the given
+// unix time (t), in seconds since 1 Jan 1970 UTC. Returns nullptr if the name is empty, or if ICU
+// does not recognize it. The caller must close a returned calendar with ucal_close().
+
+static UCalendar *open_timezone_calendar ( time_t t )
+{
+    if ( _timezonename.empty() )
+        return nullptr;
+
+    // IANA names are ASCII, so each character converts directly to a UTF-16 code unit.
+
+    vector<UChar> zoneID ( _timezonename.begin(), _timezonename.end() );
+    UErrorCode status = U_ZERO_ERROR;
+
+    // ICU silently uses UTC for an unknown zone name, so first check that it knows this one.
+
+    UChar canonicalID[128] = { 0 };
+    UBool isSystemID = false;
+    ucal_getCanonicalTimeZoneID ( zoneID.data(), (int32_t) zoneID.size(), canonicalID, 128, &isSystemID, &status );
+    if ( U_FAILURE ( status ) || ! isSystemID )
+        return nullptr;
+
+    UCalendar *cal = ucal_open ( zoneID.data(), (int32_t) zoneID.size(), nullptr, UCAL_GREGORIAN, &status );
+    if ( U_SUCCESS ( status ) )
+        ucal_setMillis ( cal, t * 1000.0, &status );
+
+    if ( U_FAILURE ( status ) )
+    {
+        if ( cal )
+            ucal_close ( cal );
+        return nullptr;
+    }
+
+    return cal;
+}
+
+#endif
+
+// Returns current time zone offset in hours east of UTC: the system time zone,
+// or the zone set with set_timezonename(), if any.
 // This is always standard time, not adjusted for daylight savings;
 // see https://www.gnu.org/software/libc/manual/html_node/Time-Zone-Functions.html
+// On Windows, falls back to the system time zone if ICU does not recognize the zone name.
 
 double get_timezone ( void )
 {
 #ifdef _MSC_VER
+    UCalendar *cal = open_timezone_calendar ( time ( nullptr ) );
+    if ( cal )
+    {
+        UErrorCode status = U_ZERO_ERROR;
+        int32_t offset = ucal_get ( cal, UCAL_ZONE_OFFSET, &status );   // milliseconds east of UTC
+        ucal_close ( cal );
+        if ( U_SUCCESS ( status ) )
+            return offset / 3600000.0;
+    }
+
     return _timezone / -3600.0;
 #else
     return ::timezone / -3600.0;
 #endif
+}
+
+// Returns true if daylight saving time is in effect at the given unix time (t), in seconds
+// since 1 Jan 1970 UTC, in the current time zone: the system time zone, or the zone set
+// with set_timezonename(), if any. On Windows, falls back to the system time zone's rules
+// if ICU does not recognize the zone name.
+
+bool is_dst ( time_t t )
+{
+#ifdef _MSC_VER
+    UCalendar *cal = open_timezone_calendar ( t );
+    if ( cal )
+    {
+        UErrorCode status = U_ZERO_ERROR;
+        UBool dst = ucal_inDaylightTime ( cal, &status );
+        ucal_close ( cal );
+        if ( U_SUCCESS ( status ) )
+            return dst != 0;
+    }
+#endif
+
+    struct tm lt = { 0 };
+#ifdef _MSC_VER
+    localtime_s ( &lt, &t );
+#else
+    localtime_r ( &t, &lt );
+#endif
+    return lt.tm_isdst > 0;
 }
 
 // Modifies current system standard time zone offset in hours east of UTC
@@ -841,11 +930,14 @@ void set_timezone ( double zone )
 // Modifies current time zone to an IANA time zone name ("America/Los_Angeles", "Australia/Sydney", etc.)
 // This will modify the current time zone offset and daylight saving time rules.
 // If zone name string is empty, sets zone to system time zone.
+// On Windows, the name is stored for ICU (see _timezonename), and the C runtime is left on
+// the system time zone, since it would misread an IANA name in the TZ variable.
 
 void set_timezonename ( string zonename )
 {
 #ifdef _MSC_VER
-    _putenv_s ( "TZ", zonename.c_str() );
+    _timezonename = zonename;
+    _putenv_s ( "TZ", "" );
     _tzset();
 #else
     if ( zonename.empty() )
@@ -861,8 +953,12 @@ void set_timezonename ( string zonename )
 
 string get_timezonename ( void )
 {
+#ifdef _MSC_VER
+    return _timezonename;
+#else
     char *tz = getenv ( "TZ" );
     return string ( tz ? tz : "" );
+#endif
 }
 
 // Returns file size in bytes, or zero if file does not exist.

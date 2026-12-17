@@ -454,10 +454,20 @@ string SSDate::format ( const string &format ) const
     // For the year, use a simple replacement instead of strftime to avoid the 0..9999 limitation on some platforms
     replaceAll ( fmt, "%Y", std::to_string ( year ) );
     
+    // On Windows, get_timezone() may not return the C runtime's zone (it uses ICU for IANA zone names),
+    // so save and restore the C runtime's _timezone global directly.
+
+#ifdef _MSC_VER
+    long oldzone = _timezone;
+    set_timezone ( zone );
+    strftime ( str, sizeof ( str ), fmt.c_str(), &time );
+    _timezone = oldzone;
+#else
     double oldzone = get_timezone();
     set_timezone ( zone );
     strftime ( str, sizeof ( str ), fmt.c_str(), &time );
     set_timezone ( oldzone );
+#endif
 
     return string ( str );;
 }

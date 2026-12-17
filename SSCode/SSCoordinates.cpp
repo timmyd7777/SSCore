@@ -82,8 +82,8 @@ void SSCoordinates::setLocation ( SSSpherical loc )
 }
 
 // Sets location to the longirude, latitude, altitude, and time zone in the specified city.
-// Changes the current IANA time zone name (stored in the TZ environment variable) to the
-// city's time zone name ("America/Los_Angeles", etc.). See set_timezonename().
+// Changes the current IANA time zone name to the city's time zone name
+// ("America/Los_Angeles", etc.). See set_timezonename().
 
 void SSCoordinates::setLocation ( SSCity *pCity )
 {
@@ -97,20 +97,12 @@ void SSCoordinates::setLocation ( SSCity *pCity )
 }
 
 // Determines whether daylight savings time is in effect at the current simulated time,
-// using the daylight savings time rules for the current IANA time zone name stored in
-// the TZ environment variable ("America/Los_Angeles", etc.). See set_timezonename().
+// using the daylight savings time rules for the current IANA time zone name
+// ("America/Los_Angeles", etc.). See set_timezonename() and is_dst().
 
 bool SSCoordinates::isDST ( void )
 {
-    struct tm lt = { 0 };
-    time_t t = _jd.toUnixTime();
-#ifdef _MSC_VER
-    localtime_s ( &lt, &t );
-#else
-    localtime_r ( &t, &lt );
-#endif
-
-    return lt.tm_isdst;
+    return is_dst ( _jd.toUnixTime() );
 }
 
 // Computes constants needed to compute precession from J2000 to a specific Julian Date (jd).
