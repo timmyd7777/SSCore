@@ -570,21 +570,31 @@ SSTime::SSTime ( SSDate date )
     zone = date.zone;
 }
 
-// Constructs a time from the computer system time; the local time zone is also read from the system.
+// Constructs a time from the computer system time; the local time zone
+// (including daylight saving time, if in effect) is also read from the system.
 // The calendar system is set to use Gregorian.
 
 SSTime SSTime::fromSystem ( void )
 {
 #ifdef _MSC_VER
+    // Get time zone in hours east of UTC, including daylight saving time if now in effect, as on other platforms.
+    
     TIME_ZONE_INFORMATION tzinfo = { 0 };
-    GetTimeZoneInformation ( &tzinfo );
-    double zone = -tzinfo.Bias / 60.0;
+    DWORD tzid = GetTimeZoneInformation ( &tzinfo );
+    LONG bias = tzinfo.Bias;    // minutes west of UTC
+    if ( tzid == TIME_ZONE_ID_DAYLIGHT )
+        bias += tzinfo.DaylightBias;
+    else if ( tzid == TIME_ZONE_ID_STANDARD )
+        bias += tzinfo.StandardBias;
+    double zone = -bias / 60.0;
 
-    SYSTEMTIME    systime = { 0 };
-    GetLocalTime ( &systime );
-    SSDate date ( kGregorian, zone, systime.wYear, systime.wMonth, systime.wDay, systime.wHour, systime.wMinute, systime.wSecond + systime.wMilliseconds / 1000.0 );
+    // Get time in UTC, so Julian Date does not depend on time zone or daylight saving time.
+    
+    SYSTEMTIME systime = { 0 };
+    GetSystemTime ( &systime );
+    SSDate date ( kGregorian, 0.0, systime.wYear, systime.wMonth, systime.wDay, systime.wHour, systime.wMinute, systime.wSecond + systime.wMilliseconds / 1000.0 );
 
-    return SSTime ( date );
+    return SSTime ( SSTime ( date ).jd, zone );
 #else
     time_t t = time ( nullptr );
     struct tm lt = { 0 };
