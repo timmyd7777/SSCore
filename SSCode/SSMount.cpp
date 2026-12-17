@@ -253,8 +253,7 @@ SSMount::Error SSMount::connect ( const string &path, uint16_t port, int baud, i
     }
     else    // open local serial port connection to mount
     {
-        _serial.openPort ( path );
-        if ( ! _serial.portOpen() )
+        if ( ! _serial.openPort ( path ) )
             return kOpenFail;
         
         if ( ! _serial.setPortConfig ( baud, parity, data, stop ) )

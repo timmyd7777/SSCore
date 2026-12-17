@@ -6,6 +6,11 @@
 //
 // This class contains routines for low-level serial (RS-232) communication
 // on MacOS, Windows, and Linux. Currently not supported on iOS or Android.
+//
+// Each SSSerial object owns one open port; use separate objects to open several ports at once.
+// WARNING: do not copy an SSSerial object (or an object that contains one, such as SSMount)
+// while its port is open. The copy shares the same OS handle, so closing either object leaves
+// the other with a stale handle, and closing that one later closes the handle a second time.
 
 #ifndef SSSerial_hpp
 #define SSSerial_hpp

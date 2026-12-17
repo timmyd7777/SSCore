@@ -53,11 +53,17 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
 
 // SSSerial::openPort() opens a serial port with the specified path.
 // Returns true if successful or false on failure.
+// Fails if this object's port is already open; close it first, or use another SSSerial object.
 
 bool SSSerial::openPort ( const string &path )
 {
 	char	szPort[16] = { 0 };
 	HANDLE	hCom;
+
+	// Don't overwrite (and leak) the handle of a port that is already open.
+
+	if ( _port != kError )
+		return false;
 
 	// First try to open the serial port with a name such as "\\.\COM1", etc.
 	// On failure, try to open just "COM1".
@@ -91,11 +97,18 @@ bool SSSerial::portOpen ( void ) const
     return _port != kError ? true : false;
 }
 
-// SSSerial::closePort()
+// SSSerial::closePort() closes this serial port, and marks it closed so a second call
+// (e.g. from the destructor after an explicit close) does not close a stale handle.
+// Returns true if successful, or false if the port was not open or could not be closed.
 
 bool SSSerial::closePort ( void )
 {
-	return ( CloseHandle ( _port ) );
+    if ( _port == kError )
+        return false;
+
+    bool success = CloseHandle ( _port ) != FALSE;
+    _port = kError;
+    return success;
 }
 
 // SSSerial::readPort()
@@ -368,14 +381,20 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
 
 #endif // TARGET_OS_OSX
 
-// SSSerial::openPort() opens a serial port with the specifid path.
+// SSSerial::openPort() opens a serial port with the specified path.
 // Returns true if successful or false on failure.
+// Fails if this object's port is already open; close it first, or use another SSSerial object.
 
 bool SSSerial::openPort ( const string &path )
 {
     int            fileDescriptor = -1;
     struct termios options;
-    
+
+    // Don't overwrite (and leak) the file descriptor of a port that is already open.
+
+    if ( _port != kError )
+        return false;
+
     fileDescriptor = open ( path.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK );
     
     // Turn of all status flags.
@@ -429,11 +448,14 @@ bool SSSerial::portOpen () const {
     return _port != kError ? true : false;
 }
 
-// SSSerial::closePort() closes this serial port.
-// Returns true if successful or false on failure.
+// SSSerial::closePort() closes this serial port and marks it closed.
+// Returns true if successful, or false if the port was not open or could not be closed.
 
 bool SSSerial::closePort ( void )
 {
+    if ( _port == kError )
+        return false;
+
     bool success = close ( _port ) == 0;
     _port = kError;
     return success;
