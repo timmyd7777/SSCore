@@ -2592,6 +2592,56 @@ uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData )
     return kSuccess;
 }
 
+// Opens serial port (path) connected to a NexStar+ hand controller, and puts the hand controller into
+// pass-through mode, where it relays AUX packets between the serial port and the mount at 115200 baud.
+// If the hand controller answers NexStar commands at 9600 baud, it's in its normal mode: this starts its
+// boot loader, then its pass-through engine. If not, assumes pass-through mode is already running,
+// from an earlier connection. The hand controller stays in pass-through mode until it is power-cycled.
+// Returns zero if successful, with the port open at 115200 baud, or nonzero error code on failure.
+
+SSMount::Error SSCelestronAUXMount::connectHCPassThru ( const string &path )
+{
+    // Check for hand controller in normal mode, with short timeouts, since it may already be in pass-through mode.
+    
+    SSCelestronMount hc ( _type, kCelestronNexStar, _coords );
+    hc.setTimeout ( 1000 );
+    Error err = hc.connect ( path, 0 );
+    if ( err == kOpenFail )
+        return err;
+    
+    if ( err == kSuccess )
+    {
+        // Start hand controller's boot loader, and give it time to start.
+        
+        err = hc.command ( "\x8a", 1, nullptr, 0, 0 );
+        hc.disconnect();
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 1500 );
+        
+        // Start boot loader's pass-through engine at 115200 baud.
+        
+        err = SSMount::connect ( path, 0, SSSerial::k115200Baud, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 500 );
+        err = command ( "\x0A\x00\x02\x08\x00\x4B\x00\x00\xD0\xC0", 10, nullptr, 0, 0 );
+        disconnect();
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 500 );
+    }
+    
+    // Reopen port at 115200 baud for AUX communication through pass-through engine.
+    // AUX bus uses 1.5 stop bits, but Windows only allows that with 5 data bits, and macOS
+    // and Linux do not support it at all, so use 1 stop bit, as earlier versions did on Linux.
+    
+    return SSMount::connect ( path, 0, SSSerial::k115200Baud, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+}
+
 // Opens serial or socket connection to Celestron AUX mount and reads controller firmware version strings.
 // If port is zero, path is a serial device file (like "/dev/ttyUSBserial0" on Linux or "\\.\COM3" on Windows)
 // If port is nonzero, path is mount IP address or fully-qualified domain name (like "1.2.3.4")
@@ -2602,16 +2652,26 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
 {
     Error err = kSuccess;
     
-    // Open serial communication at 9600 baud, no parity, 8 data bits, 1 stop bit.
+    // A serial port must be connected to a NexStar+ hand controller; put it into pass-through mode.
+    // Otherwise open network connection to Wi-Fi adapter.
     
-    err = SSMount::connect ( path, port, 9600, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
-    if ( err != kSuccess )
-        return err;
+    if ( port == 0 )
+    {
+        err = connectHCPassThru ( path );
+        if ( err != kSuccess )
+            return err;
+    }
+    else
+    {
+        err = SSMount::connect ( path, port, 9600, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+        if ( err != kSuccess )
+            return err;
 
-    // This pause is for the original SkyQ Link, which sends a *HELLO* string after opening.
-    // We send the first AUX commands after *HELLO*, so it's not mistaken for the AUX response.
-    
-    msleep ( 500 );
+        // This pause is for the original SkyQ Link, which sends a *HELLO* string after opening.
+        // We send the first AUX commands after *HELLO*, so it's not mistaken for the AUX response.
+        
+        msleep ( 500 );
+    }
     
     // Get motor board version on both axes
     
@@ -2619,8 +2679,18 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
     {
         uint8_t len = 0, data[256] = { 0 };
         err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
+        
+        // Over a serial port, the first exchange after opening the port can be lost
+        // (see SSCelestronMount::connect()), so try the first command once more.
+        
+        if ( err != kSuccess && port == 0 && axis == kAzmRAAxis )
+            err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
+        
         if ( err != kSuccess )
+        {
+            disconnect();
             return err;
+        }
 
         // Parse both 2- and 4-byte respobses to the version command.
         
