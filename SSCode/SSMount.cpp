@@ -832,6 +832,70 @@ SSMount::Error SSMount::getSite ( SSSpherical &site )
     return SSLocationFromIP ( site, zone ) ? kSuccess : kTimedOut;
 }
 
+// Checks the date, time, time zone, and site stored in the mount's controller, and sends the correct ones
+// if they differ. The current time is (now), with its time zone in hours east of UTC, including daylight
+// saving time; pass the computer's current time, not a simulated time. Site longitude and latitude are
+// in radians. On return, (timeSent) and (siteSent) say whether time and site were sent to the mount.
+// Time is sent if it differs by more than one minute, or if the time zone differs by an hour or more;
+// a smaller zone difference is allowed because some controllers only store whole-hour zones.
+// Site is sent if longitude or latitude differs by more than one arcminute.
+// Does nothing if the mount is aligned, because changing time or site could invalidate the alignment.
+// Does nothing for the mount simulator, Synta Direct, and Celestron AUX protocols, whose time and site
+// come from the mount's coordinates object instead of from the mount, and never calls the simulator's
+// getSite(), which looks up the location from the internet.
+// Returns zero if successful or nonzero error code on failure, including if the controller is too old
+// to support the time, site, or alignment commands.
+
+SSMount::Error SSMount::updateTimeSite ( SSTime now, SSSpherical site, bool &timeSent, bool &siteSent )
+{
+    timeSent = siteSent = false;
+    if ( _protocol == kNoProtocol || _protocol == kSyntaDirect || _protocol == kCelestronAUX )
+        return kSuccess;
+    
+    // Leave an aligned mount alone.
+    
+    bool isAligned = false;
+    Error err = aligned ( isAligned );
+    if ( err || isAligned )
+        return err;
+    
+    // Compare and send time.
+    
+    SSTime mountTime;
+    err = getTime ( mountTime );
+    if ( err )
+        return err;
+    
+    double timeDiff = ( mountTime.jd - now.jd ) * SSTime::kMinutesPerDay;
+    double zoneDiff = mountTime.zone - now.zone;
+    if ( fabs ( timeDiff ) > 1.0 || fabs ( zoneDiff ) >= 1.0 )
+    {
+        err = setTime ( now );
+        if ( err )
+            return err;
+        timeSent = true;
+    }
+    
+    // Compare and send site.
+    
+    SSSpherical mountSite;
+    err = getSite ( mountSite );
+    if ( err )
+        return err;
+    
+    double lonDiff = SSAngle ( modpi ( mountSite.lon - site.lon ) ).toArcmin();
+    double latDiff = SSAngle ( mountSite.lat - site.lat ).toArcmin();
+    if ( fabs ( lonDiff ) > 1.0 || fabs ( latDiff ) > 1.0 )
+    {
+        err = setSite ( site );
+        if ( err )
+            return err;
+        siteSent = true;
+    }
+    
+    return kSuccess;
+}
+
 // Converts spherical coordinates (ra,dec) in the fundamental (J2000 mean equatorial) frame
 // to spherical coordinates (lon,lat) in the mount's reference frame, where (lon,lat) are:
 // (hour angle,declination) for equatorial mounts
@@ -1315,8 +1379,10 @@ SSMount::Error SSCelestronMount::setTime ( SSTime time )
 {
     // Controller stores standard time zone as whole hours, and daylight savings time as a separate flag.
     // For fractional time zones, round down and send local time in that zone, so UTC is still correct.
+    // Daylight saving is determined at the time being sent, using the current time zone rules (see is_dst()),
+    // not at the simulated time in the mount's coordinates object, which other threads may also be using.
     
-    bool dst = _coords.isDST();
+    bool dst = is_dst ( time.toUnixTime() );
     int zone = floor ( time.zone - dst );
     time.zone = zone + dst;
     SSDate date ( time );
@@ -1706,9 +1772,10 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 {
     // Meade considers east longitude to be negative, and does not accept a sign.
     // So, send longitude from 0 - 360 degrees and force positive.
+    // Longitude and latitude are sent in whole arcminutes, so round them to the nearest arcminute.
 
-    SSDegMinSec lon ( SSAngle ( mod2pi ( -site.lon ) ) );
-    string input = formstr ( ":Sg%03hd*%02hd#", lon.deg, lon.min ), output;
+    int lon = (int) round ( SSAngle ( mod2pi ( -site.lon ) ).toArcmin() ) % ( 360 * 60 );
+    string input = formstr ( ":Sg%03d*%02d#", lon / 60, lon % 60 ), output;
     Error err = command ( input, output, 1, 0 );
     if ( err )
         return err;
@@ -1718,8 +1785,8 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 
     // Send latitude.
 
-    SSDegMinSec lat ( site.lat );
-    input = formstr ( ":St%c%02hd*%02hd#", lat.sign, lat.deg, lat.min );
+    int lat = (int) round ( SSAngle ( site.lat ).toArcmin() );
+    input = formstr ( ":St%c%02d*%02d#", lat < 0 ? '-' : '+', abs ( lat ) / 60, abs ( lat ) % 60 );
     err = command ( input, output, 1, 0 );
     if ( err )
         return err;
@@ -1739,8 +1806,10 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 
 SSMount::Error SSMeadeMount::setTime ( SSTime time )
 {
-    // Send time zone in hours west of UTC
+    // Send time zone in hours west of UTC. Only whole hours are sent, so round fractional
+    // time zones down, and send local time in that zone, so UTC is still correct.
     
+    time.zone = floor ( time.zone );
     string input = formstr ( ":SG%+03.0f#", -time.zone ), output;
     Error err = command ( input, output, 1, 0 );
     if ( err )
@@ -1889,18 +1958,23 @@ SSMount::Error SSMeadeMount::slewing ( bool &status )
 }
 
 // Queries mount alignment status: true = aligned, false = not aligned.
-// Returns error code or zero if successful. This probably does not work as intended!
+// Uses the :GW# command, which returns mount type, tracking state, and the number of stars
+// the mount has been aligned on, which is 0 if not aligned; for example "AT2#".
+// Controllers too old to support :GW# (such as LX-200 classic) time out and return an error,
+// because they cannot report alignment status.
+// Returns error code or zero if successful.
 
 SSMount::Error SSMeadeMount::aligned ( bool &status )
 {
-    // ACK <0x06> is query of alignment mounting mode
-    
-    char input = 0x06, output;
-    Error err = command ( &input, 1, &output, 1, 0 );
+    string output;
+    Error err = command ( ":GW#", output, 8, '#' );
     if ( err )
         return err;
     
-    status = output == 'A' || output == 'G' || output == 'L' || output == 'P';
+    if ( output.length() < 3 || output[2] < '0' || output[2] > '3' )
+        return kInvalidOutput;
+    
+    status = output[2] != '0';
     return kSuccess;
 }
 

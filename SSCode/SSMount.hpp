@@ -180,6 +180,7 @@ public:
     virtual Error setSite ( SSSpherical site );                  // send local site longitude and latitude to mount
     virtual Error getTime ( SSTime &time );                      // read local date, time, and time zone from mount
     virtual Error getSite ( SSSpherical &site );                 // read local site longitude and latitude from mount
+    Error updateTimeSite ( SSTime now, SSSpherical site, bool &timeSent, bool &siteSent );  // if mount is not aligned, and its time, zone, or site differ from these, send them
 
     // High-level mount commands, asynchronous versions
     
