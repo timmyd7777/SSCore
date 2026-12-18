@@ -129,6 +129,7 @@ double clocksec_since ( double &start );
 
 double get_timezone ( void );
 void set_timezone ( double hours );
+bool is_dst ( time_t t );
 
 string get_timezonename ( void );
 void set_timezonename ( string zonename );

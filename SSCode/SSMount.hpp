@@ -322,15 +322,13 @@ public:
     virtual Error sync ( SSAngle ra, SSAngle dec );
     virtual Error slewing ( bool &status );
     virtual Error aligned ( bool &status );
-    virtual Error setTime ( SSTime time ) { return kNotSupported; }
-    virtual Error setSite ( SSSpherical site ) { return kNotSupported; }
-    virtual Error getTime ( SSTime &time ) { return kNotSupported; }
-    virtual Error getSite ( SSSpherical &site ) { return kNotSupported; }
 };
 
 // Overrides for Celestron AUX port mount communication.
 // Implements direct communication with Celestron mount motors via AUX port,
 // bypassing the NexStar hand controller, via Celestron Wi-Fi adapter.
+// Over a serial port, the mount must be connected through a NexStar+ hand controller;
+// connect() puts the hand controller into pass-through mode, where it relays AUX packets.
 // This class is still somewhat experimental; it should work if the mount is
 // perfectly polar aligned (equatorial mounts) or perfectly level (alt-azimuth).
 // Really we should use a mount pointing model and mult-star alignment. TBD!
@@ -378,6 +376,7 @@ protected:
     Error sendAUXPacket ( uint8_t cmd, uint8_t len, uint8_t *data, uint8_t src, uint8_t dst );
     Error recvAUXPacket ( uint8_t &cmd, uint8_t &len, uint8_t *data, uint8_t &src, uint8_t &dst );
     Error commandAUXDevice ( uint8_t cmd, uint8_t dst, uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData );
+    Error connectHCPassThru ( const string &path );
     
     static constexpr double kStepsPerRad = 0x01000000 / SSAngle::kTwoPi; // 2670176.85772
     static double stepsToRadians ( int32_t steps ) { return steps / kStepsPerRad; }

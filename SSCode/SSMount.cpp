@@ -253,8 +253,7 @@ SSMount::Error SSMount::connect ( const string &path, uint16_t port, int baud, i
     }
     else    // open local serial port connection to mount
     {
-        _serial.openPort ( path );
-        if ( ! _serial.portOpen() )
+        if ( ! _serial.openPort ( path ) )
             return kOpenFail;
         
         if ( ! _serial.setPortConfig ( baud, parity, data, stop ) )
@@ -797,7 +796,8 @@ SSMount::Error SSMount::tracking ( bool state )
     return kSuccess;
 }
 
-// Send local date, time, and time zone to mount. Implemented by SSMount subclasses.
+// Send local date, time, and time zone to mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, does nothing.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::setTime ( SSTime time )
@@ -805,7 +805,8 @@ SSMount::Error SSMount::setTime ( SSTime time )
     return kSuccess;
 }
 
-// Send site longitude and latitude to mount. Implemented by SSMount subclasses.
+// Send site longitude and latitude to mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, does nothing.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::setSite ( SSSpherical site )
@@ -813,24 +814,24 @@ SSMount::Error SSMount::setSite ( SSSpherical site )
     return kSuccess;
 }
 
-// Reads local date, time, and time zone from mount. Implemented by SSMount subclasses.
-// For simulated mount base class, mount time is system time!
+// Reads local date, time, and time zone from mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, returns the time in _coords.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::getTime ( SSTime &time )
 {
-    time = SSTime::fromSystem();
+    time = _coords.getTime();
     return kSuccess;
 }
 
-// Reads local site longitude and latitude from mount. Implemented by SSMount subclasses.
-// For simulated mount base class, mount site is determined from local system IP address.
+// Reads local site longitude and latitude from mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, returns the location in _coords.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::getSite ( SSSpherical &site )
 {
-    string zone;
-    return SSLocationFromIP ( site, zone ) ? kSuccess : kTimedOut;
+    site = _coords.getLocation();
+    return kSuccess;
 }
 
 // Converts spherical coordinates (ra,dec) in the fundamental (J2000 mean equatorial) frame
@@ -982,7 +983,7 @@ SSMount::Error SSCelestronMount::getTrackingMode ( TrackingMode &mode )
         mode = kAltAzTracking;
     else if ( output[0] == 2 )
         mode = kEquNorthTracking;
-    else if ( output[0] == 2 )
+    else if ( output[0] == 3 )
         mode = kEquSouthTracking;
     else
         mode = kUnknownTracking;
@@ -1023,11 +1024,22 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
     // SynScan controllers return a 6-character version string terminated by a '#'.
     // NexStar hand controllers return a 3-character version string with no terminator.
 
+    // With some USB-serial adapters (like the one built into NexStar+ hand controllers), the first command
+    // or response after opening the port can be lost. So try a few times, with short timeouts at first.
+
     char output[10] = { 0 };
-    if ( _protocol == kCelestronNexStar )
-        err = command ( "V#", 0, output, 3, 0 );
-    else
-        err = command ( "V#", 0, output, 7, '#' );
+    const int timeouts[] = { 1000, 1000, _timeout };    // milliseconds
+    for ( int timeout : timeouts )
+    {
+        memset ( output, 0, sizeof ( output ) );
+        if ( _protocol == kCelestronNexStar )
+            err = command ( "V#", 0, output, 3, 0, timeout );
+        else
+            err = command ( "V#", 0, output, 7, '#', timeout );
+        
+        if ( err != kTimedOut )
+            break;
+    }
 
     if ( err != kSuccess )
         return err;
@@ -1303,13 +1315,15 @@ SSMount::Error SSCelestronMount::sync ( SSAngle ra, SSAngle dec )
 
 SSMount::Error SSCelestronMount::setTime ( SSTime time )
 {
+    // Controller stores standard time zone as whole hours, and daylight savings time as a separate flag.
+    // For fractional time zones, round down and send local time in that zone, so UTC is still correct.
+    // Daylight saving is determined at the time being sent, using the current time zone rules (see is_dst()),
+    // not at the simulated time in the mount's coordinates object, which other threads may also be using.
+    
+    bool dst = is_dst ( time.toUnixTime() );
+    int zone = floor ( time.zone - dst );
+    time.zone = zone + dst;
     SSDate date ( time );
-    
-    // if daylight savings time, adjust time zone to standard
-    
-    bool dst = _coords.isDST();
-    if ( dst )
-        time.zone -= 1.0;
     
     // format input command string
     
@@ -1322,7 +1336,7 @@ SSMount::Error SSCelestronMount::setTime ( SSTime time )
     input[4] = date.month;
     input[5] = date.day;
     input[6] = date.year % 100;
-    input[7] = time.zone; //  >= 0.0 ? time.zone : 256 - time.zone;
+    input[7] = zone;    // negative zones are sent as 256 + zone; convert from int, since negative double to unsigned char is undefined
     input[8] = dst;
 
     // Send date/time/zone to mount; return error code
@@ -1339,7 +1353,7 @@ SSMount::Error SSCelestronMount::setSite ( SSSpherical site )
     // Compute latitude, longitude degrees/minutes/seconds
 
     SSDegMinSec lat ( site.lat );
-    SSDegMinSec lon ( site.lon );
+    SSDegMinSec lon ( SSAngle ( modpi ( site.lon ) ) );
     
     // format command input string
     
@@ -1366,12 +1380,21 @@ SSMount::Error SSCelestronMount::setSite ( SSSpherical site )
 
 SSMount::Error SSCelestronMount::getTime ( SSTime &time )
 {
+    // Response is 8 binary bytes followed by '#'. Read by length, not terminator,
+    // because any of the binary bytes can equal '#' (35).
+    
     char output[10] = { 0 };
-    Error err = command ( "h", 0, output, 10, '#' );
+    Error err = command ( "h", 0, output, 9, 0 );
     if ( err )
         return err;
+    
+    if ( output[8] != '#' )
+        return kInvalidOutput;
 
-    SSDate date ( kGregorian, output[6] + output[7], output[5] + 2000, output[3], output[4], output[0], output[1], output[2] );
+    // Time zone is a signed byte, but char may be unsigned (on ARM Linux and Android).
+    
+    int zone = (signed char) output[6];
+    SSDate date ( kGregorian, zone + output[7], output[5] + 2000, output[3], output[4], output[0], output[1], output[2] );
     time = SSTime ( date );
     return kSuccess;
 }
@@ -1381,12 +1404,20 @@ SSMount::Error SSCelestronMount::getTime ( SSTime &time )
 
 SSMount::Error SSCelestronMount::getSite ( SSSpherical &site )
 {
+    // Response is 8 binary bytes followed by '#'. Read by length, not terminator,
+    // because any of the binary bytes can equal '#' (35).
+    
     char output[10] = { 0 };
-    Error err = command ( "w", 0, output, 10, '#' );
+    Error err = command ( "w", 0, output, 9, 0 );
     if ( err )
         return err;
+    
+    if ( output[8] != '#' )
+        return kInvalidOutput;
 
-    SSDegMinSec lon ( output[7] ? '-' : '+', output[4], output[5], output[6] );
+    // Longitude degrees can exceed 127, but char may be signed.
+    
+    SSDegMinSec lon ( output[7] ? '-' : '+', (unsigned char) output[4], output[5], output[6] );
     SSDegMinSec lat ( output[3] ? '-' : '+', output[0], output[1], output[2] );
     
     site = SSSpherical ( SSAngle ( lon ), SSAngle ( lat ) );
@@ -1556,7 +1587,16 @@ SSMount::Error SSMeadeMount::slew ( SSAngle ra, SSAngle dec )
 
 SSMount::Error SSMeadeMount::stop ( void )
 {
-    return command ( ":Q#", 0, nullptr, 0, 0 );
+    Error err = command ( ":Q#", 0, nullptr, 0, 0 );
+    if ( err )
+        return err;
+    
+    // Clear slewing state here, because slewing() can't detect a stopped GoTo on LX-200 mounts:
+    // it only compares the current position to the GoTo target.
+    
+    _slewRate[ kAzmRAAxis ] = _slewRate[ kAltDecAxis ] = 0;
+    _slewing = false;
+    return kSuccess;
 }
 
 // Syncs mount on the specified RA/Dec in J2000 mean equatorial (fundamental) coordinates.
@@ -1670,9 +1710,10 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 {
     // Meade considers east longitude to be negative, and does not accept a sign.
     // So, send longitude from 0 - 360 degrees and force positive.
+    // Longitude and latitude are sent in whole arcminutes, so round them to the nearest arcminute.
 
-    SSDegMinSec lon ( SSAngle ( mod2pi ( -site.lon ) ) );
-    string input = formstr ( ":Sg%03hd*%02hd#", lon.deg, lon.min ), output;
+    int lon = (int) round ( SSAngle ( mod2pi ( -site.lon ) ).toArcmin() ) % ( 360 * 60 );
+    string input = formstr ( ":Sg%03d*%02d#", lon / 60, lon % 60 ), output;
     Error err = command ( input, output, 1, 0 );
     if ( err )
         return err;
@@ -1682,8 +1723,8 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 
     // Send latitude.
 
-    SSDegMinSec lat ( site.lat );
-    input = formstr ( ":St%c%02hd*%02hd#", lat.sign, lat.deg, lat.min );
+    int lat = (int) round ( SSAngle ( site.lat ).toArcmin() );
+    input = formstr ( ":St%c%02d*%02d#", lat < 0 ? '-' : '+', abs ( lat ) / 60, abs ( lat ) % 60 );
     err = command ( input, output, 1, 0 );
     if ( err )
         return err;
@@ -1703,8 +1744,10 @@ SSMount::Error SSMeadeMount::setSite ( SSSpherical site )
 
 SSMount::Error SSMeadeMount::setTime ( SSTime time )
 {
-    // Send time zone in hours west of UTC
+    // Send time zone in hours west of UTC. Only whole hours are sent, so round fractional
+    // time zones down, and send local time in that zone, so UTC is still correct.
     
+    time.zone = floor ( time.zone );
     string input = formstr ( ":SG%+03.0f#", -time.zone ), output;
     Error err = command ( input, output, 1, 0 );
     if ( err )
@@ -1853,18 +1896,23 @@ SSMount::Error SSMeadeMount::slewing ( bool &status )
 }
 
 // Queries mount alignment status: true = aligned, false = not aligned.
-// Returns error code or zero if successful. This probably does not work as intended!
+// Uses the :GW# command, which returns mount type, tracking state, and the number of stars
+// the mount has been aligned on, which is 0 if not aligned; for example "AT2#".
+// Controllers too old to support :GW# (such as LX-200 classic) time out and return an error,
+// because they cannot report alignment status.
+// Returns error code or zero if successful.
 
 SSMount::Error SSMeadeMount::aligned ( bool &status )
 {
-    // ACK <0x06> is query of alignment mounting mode
-    
-    char input = 0x06, output;
-    Error err = command ( &input, 1, &output, 1, 0 );
+    string output;
+    Error err = command ( ":GW#", output, 8, '#' );
     if ( err )
         return err;
     
-    status = output == 'A' || output == 'G' || output == 'L' || output == 'P';
+    if ( output.length() < 3 || output[2] < '0' || output[2] > '3' )
+        return kInvalidOutput;
+    
+    status = output[2] != '0';
     return kSuccess;
 }
 
@@ -2481,6 +2529,55 @@ uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData )
     return kSuccess;
 }
 
+// Opens serial port (path) connected to a NexStar hand controller, and puts the hand controller into
+// pass-through mode, where it relays AUX packets between the serial port and the mount at 115200 baud.
+// The hand controller stays in pass-through mode until it is power-cycled.
+// Returns zero if successful, with the port open at 115200 baud, or nonzero error code on failure.
+
+SSMount::Error SSCelestronAUXMount::connectHCPassThru ( const string &path )
+{
+    // If the hand controller answers NexStar commands at 9600 baud, it's in its normal mode:
+    // If not, assume pass-through mode is already running, from an earlier connection.
+
+    SSCelestronMount hc ( _type, kCelestronNexStar, _coords );
+    hc.setTimeout ( 1000 );
+    Error err = hc.connect ( path, 0 );
+    if ( err == kOpenFail )
+        return err;
+    
+    if ( err == kSuccess )
+    {
+        // Start hand controller's boot loader, and give it time to start.
+        
+        err = hc.command ( "\x8a", 1, nullptr, 0, 0 );
+        hc.disconnect();
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 1500 );
+        
+        // Start boot loader's pass-through engine at 115200 baud.
+        
+        err = SSMount::connect ( path, 0, SSSerial::k115200Baud, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 500 );
+        err = command ( "\x0A\x00\x02\x08\x00\x4B\x00\x00\xD0\xC0", 10, nullptr, 0, 0 );
+        disconnect();
+        if ( err != kSuccess )
+            return err;
+        
+        msleep ( 500 );
+    }
+    
+    // Reopen port at 115200 baud for AUX communication through pass-through engine.
+    // AUX bus uses 1.5 stop bits, but Windows only allows that with 5 data bits, and macOS
+    // and Linux do not support it at all, so use 1 stop bit, as earlier versions did on Linux.
+    
+    return SSMount::connect ( path, 0, SSSerial::k115200Baud, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+}
+
 // Opens serial or socket connection to Celestron AUX mount and reads controller firmware version strings.
 // If port is zero, path is a serial device file (like "/dev/ttyUSBserial0" on Linux or "\\.\COM3" on Windows)
 // If port is nonzero, path is mount IP address or fully-qualified domain name (like "1.2.3.4")
@@ -2491,16 +2588,26 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
 {
     Error err = kSuccess;
     
-    // Open serial communication at 9600 baud, no parity, 8 data bits, 1 stop bit.
+    // A serial port must be connected to a NexStar+ hand controller; put it into pass-through mode.
+    // Otherwise open network connection to Wi-Fi adapter.
     
-    err = SSMount::connect ( path, port, 9600, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
-    if ( err != kSuccess )
-        return err;
+    if ( port == 0 )
+    {
+        err = connectHCPassThru ( path );
+        if ( err != kSuccess )
+            return err;
+    }
+    else
+    {
+        err = SSMount::connect ( path, port, 9600, SSSerial::kNoParity, SSSerial::k8DataBits, SSSerial::k1StopBits );
+        if ( err != kSuccess )
+            return err;
 
-    // This pause is for the original SkyQ Link, which sends a *HELLO* string after opening.
-    // We send the first AUX commands after *HELLO*, so it's not mistaken for the AUX response.
-    
-    msleep ( 500 );
+        // This pause is for the original SkyQ Link, which sends a *HELLO* string after opening.
+        // We send the first AUX commands after *HELLO*, so it's not mistaken for the AUX response.
+        
+        msleep ( 500 );
+    }
     
     // Get motor board version on both axes
     
@@ -2508,8 +2615,18 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
     {
         uint8_t len = 0, data[256] = { 0 };
         err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
+        
+        // The first exchange after opening the connection can be lost, over a serial port
+        // (see SSCelestronMount::connect()) or a Wi-Fi adapter, so try the first command once more.
+        
+        if ( err != kSuccess && axis == kAzmRAAxis )
+            err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
+        
         if ( err != kSuccess )
+        {
+            disconnect();
             return err;
+        }
 
         // Parse both 2- and 4-byte respobses to the version command.
         
@@ -2743,7 +2860,7 @@ SSMount::Error SSCelestronAUXMount::slewing ( bool &status )
     for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
     {
         uint8_t len = 0, data[256] = { 0 };
-        Error err = commandAUXDevice ( kMCGotoDone, kAzimuthMC, 0, nullptr, len, data );
+        Error err = commandAUXDevice ( kMCGotoDone, kAzimuthMC + axis, 0, nullptr, len, data );
         if ( err != kSuccess )
             return err;
         
