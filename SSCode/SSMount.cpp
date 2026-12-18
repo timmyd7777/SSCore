@@ -2616,10 +2616,10 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
         uint8_t len = 0, data[256] = { 0 };
         err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
         
-        // Over a serial port, the first exchange after opening the port can be lost
-        // (see SSCelestronMount::connect()), so try the first command once more.
+        // The first exchange after opening the connection can be lost, over a serial port
+        // (see SSCelestronMount::connect()) or a Wi-Fi adapter, so try the first command once more.
         
-        if ( err != kSuccess && port == 0 && axis == kAzmRAAxis )
+        if ( err != kSuccess && axis == kAzmRAAxis )
             err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
         
         if ( err != kSuccess )
