@@ -832,21 +832,17 @@ SSMount::Error SSMount::getSite ( SSSpherical &site )
     return SSLocationFromIP ( site, zone ) ? kSuccess : kTimedOut;
 }
 
-// Checks the date, time, time zone, and site stored in the mount's controller, and sends the correct ones
-// if they differ. The current time is (now), with its time zone in hours east of UTC, including daylight
-// saving time; pass the computer's current time, not a simulated time. Site longitude and latitude are
-// in radians. On return, (timeSent) and (siteSent) say whether time and site were sent to the mount.
-// Time is sent if it differs by more than one minute, or if the time zone differs by an hour or more;
-// a smaller zone difference is allowed because some controllers only store whole-hour zones.
-// Site is sent if longitude or latitude differs by more than one arcminute.
+// Checks the date, time, zone, and site stored in the mount's controller,
+// and updates them if they differ from those passed to this method, and this mount is not yet aligned.
+// The current Julian Date and time zone in hours east of UTC (time) includes daylight savings time.
+// Site longitude and latitude (site) are in radians.
+// Returns zero if successful or nonzero error code on failure.
+// On return, (timeSent) and (siteSent) indicate whether time and site were sent to the mount.
 // Does nothing if the mount is aligned, because changing time or site could invalidate the alignment.
-// Does nothing for the mount simulator, Synta Direct, and Celestron AUX protocols, whose time and site
-// come from the mount's coordinates object instead of from the mount, and never calls the simulator's
-// getSite(), which looks up the location from the internet.
-// Returns zero if successful or nonzero error code on failure, including if the controller is too old
-// to support the time, site, or alignment commands.
+// Does nothing for the mount simulator, Synta Direct, and Celestron AUX protocols,
+// because _coords stores the mount's time and site instead of an external controller.
 
-SSMount::Error SSMount::updateTimeSite ( SSTime now, SSSpherical site, bool &timeSent, bool &siteSent )
+SSMount::Error SSMount::updateTimeSite ( SSTime time, SSSpherical site, bool &timeSent, bool &siteSent )
 {
     timeSent = siteSent = false;
     if ( _protocol == kNoProtocol || _protocol == kSyntaDirect || _protocol == kCelestronAUX )
@@ -866,23 +862,28 @@ SSMount::Error SSMount::updateTimeSite ( SSTime now, SSSpherical site, bool &tim
     if ( err )
         return err;
     
-    double timeDiff = ( mountTime.jd - now.jd ) * SSTime::kMinutesPerDay;
-    double zoneDiff = mountTime.zone - now.zone;
+    // Time is sent if it differs by more than one minute, or if the time zone differs by an hour or more;
+    // a smaller zone difference is allowed because some controllers only store whole-hour zones.
+
+    double timeDiff = ( mountTime.jd - time.jd ) * SSTime::kMinutesPerDay;
+    double zoneDiff = mountTime.zone - time.zone;
     if ( fabs ( timeDiff ) > 1.0 || fabs ( zoneDiff ) >= 1.0 )
     {
-        err = setTime ( now );
+        err = setTime ( time );
         if ( err )
             return err;
         timeSent = true;
     }
     
     // Compare and send site.
-    
+
     SSSpherical mountSite;
     err = getSite ( mountSite );
     if ( err )
         return err;
     
+    // Site is sent if longitude or latitude differs by more than one arcminute.
+
     double lonDiff = SSAngle ( modpi ( mountSite.lon - site.lon ) ).toArcmin();
     double latDiff = SSAngle ( mountSite.lat - site.lat ).toArcmin();
     if ( fabs ( lonDiff ) > 1.0 || fabs ( latDiff ) > 1.0 )
