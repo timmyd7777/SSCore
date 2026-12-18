@@ -796,7 +796,8 @@ SSMount::Error SSMount::tracking ( bool state )
     return kSuccess;
 }
 
-// Send local date, time, and time zone to mount. Implemented by SSMount subclasses.
+// Send local date, time, and time zone to mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, does nothing.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::setTime ( SSTime time )
@@ -804,7 +805,8 @@ SSMount::Error SSMount::setTime ( SSTime time )
     return kSuccess;
 }
 
-// Send site longitude and latitude to mount. Implemented by SSMount subclasses.
+// Send site longitude and latitude to mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, does nothing.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::setSite ( SSSpherical site )
@@ -812,88 +814,23 @@ SSMount::Error SSMount::setSite ( SSSpherical site )
     return kSuccess;
 }
 
-// Reads local date, time, and time zone from mount. Implemented by SSMount subclasses.
-// For simulated mount base class, mount time is system time!
+// Reads local date, time, and time zone from mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, returns the time in _coords.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::getTime ( SSTime &time )
 {
-    time = SSTime::fromSystem();
+    time = _coords.getTime();
     return kSuccess;
 }
 
-// Reads local site longitude and latitude from mount. Implemented by SSMount subclasses.
-// For simulated mount base class, mount site is determined from local system IP address.
+// Reads local site longitude and latitude from mount. Overridden by SSMount subclasses with an external controller.
+// The base class, used by the mount simulator, Synta Direct, and Celestron AUX protocols, returns the location in _coords.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSMount::getSite ( SSSpherical &site )
 {
-    string zone;
-    return SSLocationFromIP ( site, zone ) ? kSuccess : kTimedOut;
-}
-
-// Checks the date, time, zone, and site stored in the mount's controller,
-// and updates them if they differ from those passed to this method, and this mount is not yet aligned.
-// The current Julian Date and time zone in hours east of UTC (time) includes daylight savings time.
-// Site longitude and latitude (site) are in radians.
-// Returns zero if successful or nonzero error code on failure.
-// On return, (timeSent) and (siteSent) indicate whether time and site were sent to the mount.
-// Does nothing if the mount is aligned, because changing time or site could invalidate the alignment.
-// Does nothing for the mount simulator, Synta Direct, and Celestron AUX protocols,
-// because _coords stores the mount's time and site instead of an external controller.
-
-SSMount::Error SSMount::updateTimeSite ( SSTime time, SSSpherical site, bool &timeSent, bool &siteSent )
-{
-    timeSent = siteSent = false;
-    if ( _protocol == kNoProtocol || _protocol == kSyntaDirect || _protocol == kCelestronAUX )
-        return kSuccess;
-    
-    // Leave an aligned mount alone.
-    
-    bool isAligned = false;
-    Error err = aligned ( isAligned );
-    if ( err || isAligned )
-        return err;
-    
-    // Compare and send time.
-    
-    SSTime mountTime;
-    err = getTime ( mountTime );
-    if ( err )
-        return err;
-    
-    // Time is sent if it differs by more than one minute, or if the time zone differs by an hour or more;
-    // a smaller zone difference is allowed because some controllers only store whole-hour zones.
-
-    double timeDiff = ( mountTime.jd - time.jd ) * SSTime::kMinutesPerDay;
-    double zoneDiff = mountTime.zone - time.zone;
-    if ( fabs ( timeDiff ) > 1.0 || fabs ( zoneDiff ) >= 1.0 )
-    {
-        err = setTime ( time );
-        if ( err )
-            return err;
-        timeSent = true;
-    }
-    
-    // Compare and send site.
-
-    SSSpherical mountSite;
-    err = getSite ( mountSite );
-    if ( err )
-        return err;
-    
-    // Site is sent if longitude or latitude differs by more than one arcminute.
-
-    double lonDiff = SSAngle ( modpi ( mountSite.lon - site.lon ) ).toArcmin();
-    double latDiff = SSAngle ( mountSite.lat - site.lat ).toArcmin();
-    if ( fabs ( lonDiff ) > 1.0 || fabs ( latDiff ) > 1.0 )
-    {
-        err = setSite ( site );
-        if ( err )
-            return err;
-        siteSent = true;
-    }
-    
+    site = _coords.getLocation();
     return kSuccess;
 }
 
@@ -2592,17 +2529,16 @@ uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData )
     return kSuccess;
 }
 
-// Opens serial port (path) connected to a NexStar+ hand controller, and puts the hand controller into
+// Opens serial port (path) connected to a NexStar hand controller, and puts the hand controller into
 // pass-through mode, where it relays AUX packets between the serial port and the mount at 115200 baud.
-// If the hand controller answers NexStar commands at 9600 baud, it's in its normal mode: this starts its
-// boot loader, then its pass-through engine. If not, assumes pass-through mode is already running,
-// from an earlier connection. The hand controller stays in pass-through mode until it is power-cycled.
+// The hand controller stays in pass-through mode until it is power-cycled.
 // Returns zero if successful, with the port open at 115200 baud, or nonzero error code on failure.
 
 SSMount::Error SSCelestronAUXMount::connectHCPassThru ( const string &path )
 {
-    // Check for hand controller in normal mode, with short timeouts, since it may already be in pass-through mode.
-    
+    // If the hand controller answers NexStar commands at 9600 baud, it's in its normal mode:
+    // If not, assume pass-through mode is already running, from an earlier connection.
+
     SSCelestronMount hc ( _type, kCelestronNexStar, _coords );
     hc.setTimeout ( 1000 );
     Error err = hc.connect ( path, 0 );

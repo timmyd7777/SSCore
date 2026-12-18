@@ -180,10 +180,6 @@ public:
     virtual Error setSite ( SSSpherical site );                  // send local site longitude and latitude to mount
     virtual Error getTime ( SSTime &time );                      // read local date, time, and time zone from mount
     virtual Error getSite ( SSSpherical &site );                 // read local site longitude and latitude from mount
-    
-    // send time and site to unaligned mount if its time, zone, or site differ from these.
-    
-    Error updateTimeSite ( SSTime time, SSSpherical site, bool &timeSent, bool &siteSent );
 
     // High-level mount commands, asynchronous versions
     
@@ -326,10 +322,6 @@ public:
     virtual Error sync ( SSAngle ra, SSAngle dec );
     virtual Error slewing ( bool &status );
     virtual Error aligned ( bool &status );
-    virtual Error setTime ( SSTime time ) { return kNotSupported; }
-    virtual Error setSite ( SSSpherical site ) { return kNotSupported; }
-    virtual Error getTime ( SSTime &time ) { return kNotSupported; }
-    virtual Error getSite ( SSSpherical &site ) { return kNotSupported; }
 };
 
 // Overrides for Celestron AUX port mount communication.
