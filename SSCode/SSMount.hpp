@@ -99,6 +99,8 @@ protected:
     SSAngle _currLon, _currLat; // Most recent coordinates, in mount frame (kEquatorial or kHorizon).
     SSAngle _slewLon, _slewLat; // GoTo target coordinates, in mount frame (kEquatorial or kHorizon).
     SSAngle _trackRA, _trackDec;// Tracking target coordinataes, in fundamental (J2000 mean equatorial) frame.
+    SSAngle _gotoRA, _gotoDec;  // GoTo target coordinates in fundamental (J2000 mean equatorial) frame, radians; see gotoLegOne().
+    bool    _gotoLegTwo;        // true while leg one of a two-leg GoTo is running, and leg two is still to come.
     
     double      _slewTime[2];   // slew start time (seconds since midnight) on RA/Azm [0] and Alt/Dec [1] axes
     int         _slewRate[2];   // Current slew rate on RA/Azm [0] and Alt/Dec [1] axes
@@ -120,8 +122,11 @@ protected:
     Error serialCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     Error socketCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     static SSAngle angularRate ( int rate );  // converts integer slew rate identifier to angular rate in radians/second.
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );   // starts GoTo to encoder angles in radians; fast or slow
     Error updateTracking ( SSAngle ra, SSAngle dec );     // sends sidereal tracking rates for J2000 (ra,dec) to motors, at most once per second
     Error addAlignmentStar ( SSAngle lonEnc, SSAngle latEnc, SSAngle ra, SSAngle dec );   // adds encoder angles (lonEnc,latEnc) as mount model alignment star at J2000 (ra,dec)
+    Error gotoLegOne ( SSAngle ra, SSAngle dec );         // starts leg one of two-leg GoTo to J2000 (ra,dec), absorbing gear backlash
+    Error gotoLegTwo ( void );                            // starts leg two of two-leg GoTo, once leg one has finished
     
 public:
     // Constructor, destructor
@@ -306,8 +311,9 @@ protected:
     Error motorCommand ( int axis, char cmd, string input, string &output );
     Error mcAxisStop ( int axis, bool instant );
     Error mcAxisStopAndWait ( int axis );
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );
     Error mcAxisSlew ( int axis, double speed );    // speed in radians/sec
-    Error mcAxisSlewTo ( int axis, double radians );
+    Error mcAxisSlewTo ( int axis, double radians, bool fast );
     Error mcGetAxisStatus ( int axis, AxisStatus &status );
     Error mcGetAxisPosition ( int axis, SSAngle &radians );
     Error mcSetAxisPosition ( int axis, SSAngle radians );
@@ -387,6 +393,7 @@ protected:
     Error recvAUXPacket ( uint8_t &cmd, uint8_t &len, uint8_t *data, uint8_t &src, uint8_t &dst );
     Error commandAUXDevice ( uint8_t cmd, uint8_t dst, uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData );
     Error connectHCPassThru ( const string &path );
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );
     
     static constexpr double kStepsPerRad = 0x01000000 / SSAngle::kTwoPi; // 2670176.85772
     static double stepsToRadians ( int32_t steps ) { return steps / kStepsPerRad; }

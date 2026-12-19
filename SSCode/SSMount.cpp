@@ -171,6 +171,7 @@ SSMount::SSMount ( SSMountType type, SSCoordinates &coords ) : _coords ( coords 
     _connected = _slewing = _aligned = false;
     _tracking = true;
     _trackTime = 0.0;
+    _gotoLegTwo = false;
     
     _logFile = NULL;
     _logStart = 0;
@@ -1015,6 +1016,72 @@ void SSMount::getTrackRates ( SSAngle ra, SSAngle dec, SSAngle &lonRate, SSAngle
     
     lonRate = modpi ( lon1 - lon0 );
     latRate = modpi ( lat1 - lat0 );
+}
+
+// Starts a GoTo to mount axis encoder angles (lonEnc,latEnc), in radians: fast for long slews, or slow and more
+// accurate for short ones, where the protocol supports both. Implemented by SSMount subclasses that drive motor
+// controllers directly (Synta Direct and Celestron AUX); the base class returns kNotSupported.
+// Returns zero if the GoTo started successfully or nonzero error code on failure.
+
+SSMount::Error SSMount::slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast )
+{
+    return kNotSupported;
+}
+
+// Starts leg one of a two-leg GoTo to (ra,dec) in the fundamental (J2000 mean equatorial) frame.
+// Gears have slop (backlash), so when an axis reverses direction, the mount doesn't move for a moment.
+// To absorb it, leg one goes to a point 1 degree short of the target on each axis, on the side tracking
+// comes from; then leg two, started by gotoLegTwo(), approaches the target in the direction of tracking,
+// so tracking starts without reversing either axis. Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSMount::gotoLegOne ( SSAngle ra, SSAngle dec )
+{
+    SSAngle lon, lat, lonRate, latRate;
+    fundamentalToEncoders ( ra, dec, lon, lat );
+    getTrackRates ( ra, dec, lonRate, latRate );
+    
+    // Leg one target: 1 degree behind the target, in the direction opposite tracking, on each axis.
+    
+    double offset = SSAngle::fromDegrees ( 1.0 );
+    lon = lon - ( lonRate < 0.0 ? -offset : offset );
+    lat = lat - ( latRate < 0.0 ? -offset : offset );
+    
+    Error err = slewEncoders ( lon, lat, true );
+    if ( err == kSuccess )
+    {
+        _slewing = true;
+        _slewLon = lon;
+        _slewLat = lat;
+        _gotoRA = ra;
+        _gotoDec = dec;
+        _gotoLegTwo = true;
+    }
+    
+    return err;
+}
+
+// Starts leg two of a two-leg GoTo, if leg one has finished; see gotoLegOne().
+// The target's encoder angles are recomputed for the current time, since the sky has moved during leg one.
+// Leg two is short, so it uses a slow, accurate GoTo. Call this after checking slewing status in read().
+// Returns zero if successful, or if there is nothing to do, or nonzero error code on failure.
+
+SSMount::Error SSMount::gotoLegTwo ( void )
+{
+    if ( _slewing || ! _gotoLegTwo )
+        return kSuccess;
+    
+    _gotoLegTwo = false;
+    SSAngle lon, lat;
+    fundamentalToEncoders ( _gotoRA, _gotoDec, lon, lat );
+    Error err = slewEncoders ( lon, lat, false );
+    if ( err == kSuccess )
+    {
+        _slewing = true;
+        _slewLon = lon;
+        _slewLat = lat;
+    }
+    
+    return err;
 }
 
 // Sends sidereal tracking rates for a target at (ra,dec) in the fundamental (J2000 mean equatorial) frame
@@ -2366,7 +2433,12 @@ SSMount::Error SSSyntaMount::mcAxisSlew ( int axis, double speed )
     return err;
 }
 
-SSMount::Error SSSyntaMount::mcAxisSlewTo ( int axis, double targetPosition )
+// Starts a GoTo on one Synta motor controller axis (0 = Azm/RA, 1 = Alt/Dec) to encoder angle (targetPosition)
+// in radians, taking the shorter way around. If (fast) is true, uses a high-speed GoTo, except for short moves
+// (see below), which always use low speed; if false, always uses the slower, more accurate low-speed GoTo.
+// Stops the motor first if it's running. Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSSyntaMount::mcAxisSlewTo ( int axis, double targetPosition, bool fast )
 {
     // Get current position of the axis.
     
@@ -2402,11 +2474,11 @@ SSMount::Error SSSyntaMount::mcAxisSlewTo ( int axis, double targetPosition )
     if ( err )
         return err;
 
-    // Check if the distance is long enough to trigger a high speed GOTO.
+    // Use a high speed GOTO if asked for, and the distance is long enough.
     // LowSpeedGotoMargin is calculated from slewing for 5 seconds at 128x sidereal rate
     
     int lowSpeedGotoMargin = angleToStep ( axis, 640 * SIDEREALRATE );
-    bool highspeed = steps > lowSpeedGotoMargin;
+    bool highspeed = fast && steps > lowSpeedGotoMargin;
     
     // Set motion mode
     
@@ -2508,6 +2580,10 @@ SSMount::Error SSSyntaMount::read ( SSAngle &ra, SSAngle &dec )
     if ( _slewing )
         slewing ( _slewing );
     
+    // Start leg two of a GoTo when leg one finishes; ignore failures here.
+    
+    gotoLegTwo();
+    
     // Maintain sidereal tracking; ignore failures here.
     
     updateTracking ( ra, dec );
@@ -2554,10 +2630,15 @@ SSMount::Error SSSyntaMount::slew ( SSSlewAxis axis, int rate )
         speed = -speed;
     
     // Record the slew so sidereal tracking pauses while slewing; see updateTracking().
+    // A directional slew also cancels leg two of any GoTo in progress; see gotoLegTwo().
     
     Error err = mcAxisSlew ( axis, speed );
     if ( err == kSuccess )
+    {
         _slewRate[axis] = rate;
+        if ( rate != 0 )
+            _gotoLegTwo = false;
+    }
     return err;
 }
 
@@ -2571,36 +2652,32 @@ SSMount::Error SSSyntaMount::stop ( void )
         err = mcAxisStop ( kAltDecAxis, true );
     if ( err == kSuccess )
     {
-        _slewing = false;
+        _slewing = _gotoLegTwo = false;
         _slewRate[kAzmRAAxis] = _slewRate[kAltDecAxis] = 0;
         _trackTime = 0.0;   // motors are stopped; resume tracking at next read()
     }
     return err;
 }
 
-// Starts SlewTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame.
-// Uses the mount model once aligned; until then, assumes the mount is perfectly polar-aligned if equatorial,
-// or perfectly level if altazimuth, with encoder angles equal to mount-frame coordinates.
-// Returns zero if successful or nonzero error code on failure.
+// Starts SlewTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame, as a two-leg GoTo
+// that absorbs gear backlash; see gotoLegOne(). Uses the mount model once aligned; until then, assumes the mount
+// is perfectly polar-aligned if equatorial, or perfectly level if altazimuth, with encoder angles equal to
+// mount-frame coordinates. Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSSyntaMount::slew ( SSAngle ra, SSAngle dec )
 {
-    // Convert from fundamental RA/Dec to mount axis encoder angles.
+    return gotoLegOne ( ra, dec );
+}
 
-    SSAngle lon, lat;
-    fundamentalToEncoders ( ra, dec, lon, lat );
-    
-    Error err = mcAxisSlewTo ( kAzmRAAxis, lon );
-    if ( err == kSuccess )
-        err = mcAxisSlewTo ( kAltDecAxis, lat );
+// Starts Synta motor controller GoTos to encoder angles (lonEnc,latEnc), in radians, on both axes,
+// using high-speed GoTos if (fast) is true, or the slower, more accurate low-speed GoTos if false.
+// Short moves always use low speed; see mcAxisSlewTo(). Returns zero if successful or nonzero error code on failure.
 
+SSMount::Error SSSyntaMount::slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast )
+{
+    Error err = mcAxisSlewTo ( kAzmRAAxis, lonEnc, fast );
     if ( err == kSuccess )
-    {
-        _slewing = true;
-        _slewLon = lon;
-        _slewLat = lat;
-    }
-    
+        err = mcAxisSlewTo ( kAltDecAxis, latEnc, fast );
     return err;
 }
 
@@ -2921,6 +2998,10 @@ SSMount::Error SSCelestronAUXMount::read ( SSAngle &ra, SSAngle &dec )
     if ( _slewing )
         slewing ( _slewing );
     
+    // Start leg two of a GoTo when leg one finishes; ignore failures here.
+    
+    gotoLegTwo();
+    
     // Maintain sidereal tracking; ignore failures here.
     
     updateTracking ( ra, dec );
@@ -2948,23 +3029,26 @@ SSMount::Error SSCelestronAUXMount::track ( SSAngle lonRate, SSAngle latRate )
     return kSuccess;
 }
 
-// Starts GoTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame.
-// Uses the mount model once aligned; until then, assumes the mount is perfectly polar-aligned if equatorial,
-// or perfectly level if altazimuth, with encoder angles equal to mount-frame coordinates.
-// Returns zero if successful or nonzero error code on failure.
+// Starts GoTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame, as a two-leg GoTo
+// that absorbs gear backlash; see gotoLegOne(). Uses the mount model once aligned; until then, assumes the mount
+// is perfectly polar-aligned if equatorial, or perfectly level if altazimuth, with encoder angles equal to
+// mount-frame coordinates. Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSCelestronAUXMount::slew ( SSAngle ra, SSAngle dec )
 {
-    // Convert from fundamental RA/Dec to mount axis encoder angles.
+    return gotoLegOne ( ra, dec );
+}
 
-    SSAngle lon, lat;
-    fundamentalToEncoders ( ra, dec, lon, lat );
-    
+// Starts Celestron AUX motor controller GoTos to encoder angles (lonEnc,latEnc), in radians, on both axes,
+// using the fast GoTo command if (fast) is true, or the slow, more accurate one if false.
+// Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSCelestronAUXMount::slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast )
+{
     int32_t steps[2] = { 0 };
-    steps[0] = radiansToSteps ( lon );
-    steps[1] = radiansToSteps ( lat );
+    steps[0] = radiansToSteps ( lonEnc );
+    steps[1] = radiansToSteps ( latEnc );
     
-    Error err = kSuccess;
     for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
     {
         uint8_t len = 0, data[256] = { 0 };
@@ -2973,21 +3057,12 @@ SSMount::Error SSCelestronAUXMount::slew ( SSAngle ra, SSAngle dec )
         data[1] = steps[axis] >> 8;
         data[2] = steps[axis];
         
-        // TODO: use GotoSlow if the target coordinates are very close to current position?
-        
-        err = commandAUXDevice ( kMCGotoFast, kAzimuthMC + axis, 3, data, len, nullptr );
+        Error err = commandAUXDevice ( fast ? kMCGotoFast : kMCGotoSlow, kAzimuthMC + axis, 3, data, len, nullptr );
         if ( err != kSuccess )
-            break;
-    }
-
-    if ( err == kSuccess )
-    {
-        _slewing = true;
-        _slewLon = lon;
-        _slewLat = lat;
+            return err;
     }
     
-    return err;
+    return kSuccess;
 }
 
 // Starts or stops slewing mount on an axis at a positive or negative rate
@@ -3009,8 +3084,11 @@ SSMount::Error SSCelestronAUXMount::slew ( SSSlewAxis axis, int rate )
         return err;
     
     // Record the slew so sidereal tracking pauses while slewing; see updateTracking().
+    // A directional slew also cancels leg two of any GoTo in progress; see gotoLegTwo().
 
     _slewRate[ axis ] = rate;
+    if ( rate != 0 )
+        _gotoLegTwo = false;
     return kSuccess;
 }
 
@@ -3023,7 +3101,7 @@ SSMount::Error SSCelestronAUXMount::stop ( void )
     Error err1 = slew ( kAltDecAxis, 0 );
     if ( err0 == kSuccess && err1 == kSuccess )
     {
-        _slewing = false;
+        _slewing = _gotoLegTwo = false;
         _trackTime = 0.0;   // motors are stopped; resume tracking at next read()
     }
     return err0 == kSuccess ? err1 : err0;
