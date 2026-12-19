@@ -170,6 +170,7 @@ SSMount::SSMount ( SSMountType type, SSCoordinates &coords ) : _coords ( coords 
     
     _connected = _slewing = _aligned = false;
     _tracking = true;
+    _trackTime = 0.0;
     
     _logFile = NULL;
     _logStart = 0;
@@ -627,6 +628,18 @@ SSAngle SSMount::angularRate ( int rate )
     return angRate;
 }
 
+// Reads the mount's current azimuth/RA and altitude/Dec axis encoder angles (lonEnc,latEnc), in radians.
+// Implemented by SSMount subclasses that talk to motor controllers. The simulated mount base class
+// has no encoders, so it returns its current mount-frame coordinates from its most recent read().
+// Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSMount::readEncoders ( SSAngle &lonEnc, SSAngle &latEnc )
+{
+    lonEnc = _currLon;
+    latEnc = _currLat;
+    return kSuccess;
+}
+
 // Obtains current RA/Dec coordinates from mount in J2000 equatorial (fundamental) frame.
 // Returns zero if successful or nonzero error code on failure. Also checks slew state.
 
@@ -793,6 +806,23 @@ SSMount::Error SSMount::tracking ( bool &state )
 SSMount::Error SSMount::tracking ( bool state )
 {
     _tracking = state;
+    _trackTime = 0.0;
+    
+    // When stopping, zero the motor tracking rates now, unless a GoTo or move is using the motors.
+    // When starting, the next read() sends tracking rates; see updateTracking().
+    
+    if ( ! state && ! _slewing && _slewRate[kAzmRAAxis] == 0 && _slewRate[kAltDecAxis] == 0 )
+        return track ( 0.0, 0.0 );
+    
+    return kSuccess;
+}
+
+// Sets motor tracking rates (lonRate,latRate) on the azimuth/RA and altitude/Dec axes, in radians per second
+// of encoder angle. Implemented by SSMount subclasses that drive motor controllers directly (Synta Direct and
+// Celestron AUX); the base class does nothing. Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSMount::track ( SSAngle lonRate, SSAngle latRate )
+{
     return kSuccess;
 }
 
@@ -858,6 +888,153 @@ void SSMount::mountToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSAngl
         lon = mod2pi ( _coords.getLST() - lon );
     _coords.transform ( isEquatorial() ? kEquatorial : kHorizon, kFundamental, lon, lat );
     ra = lon; dec = lat;
+}
+
+// Converts spherical coordinates (ra,dec) in the fundamental (J2000 mean equatorial) frame
+// to mount axis encoder angles (lon,lat) on the azimuth/RA and altitude/Dec axes, in radians.
+// If the mount is aligned and has a mount model, the model converts from the mount's frame to encoder angles;
+// otherwise the encoder angles are the mount-frame coordinates from fundamentalToMount().
+
+void SSMount::fundamentalToEncoders ( SSAngle ra, SSAngle dec, SSAngle &lon, SSAngle &lat )
+{
+    SSAngle mlon, mlat;
+    fundamentalToMount ( ra, dec, mlon, mlat );
+    if ( _aligned && _model.numStars() > 0 )
+    {
+        double x = 0.0, y = 0.0;
+        _model.celestialToEncoders ( mlon, mlat, x, y );
+        lon = x;
+        lat = y;
+    }
+    else
+    {
+        lon = mlon;
+        lat = mlat;
+    }
+}
+
+// Converts mount axis encoder angles (lon,lat) on the azimuth/RA and altitude/Dec axes, in radians,
+// to spherical coordinates (ra,dec) in the fundamental (J2000 mean equatorial) frame.
+// If the mount is aligned and has a mount model, the model converts from encoder angles to the mount's frame;
+// otherwise the encoder angles are treated as mount-frame coordinates for mountToFundamental().
+// This is the inverse of fundamentalToEncoders().
+
+void SSMount::encodersToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSAngle &dec )
+{
+    SSAngle mlon = lon, mlat = lat;
+    if ( _aligned && _model.numStars() > 0 )
+        _model.encodersToCelestial ( lon, lat, mlon, mlat );
+    mountToFundamental ( mlon, mlat, ra, dec );
+}
+
+// Adds mount axis encoder angles (lonEnc,latEnc), in radians, to the mount model as an alignment star
+// at (ra,dec) in the fundamental (J2000 mean equatorial) frame, then recomputes the model and marks the mount aligned.
+// Only the three most recent stars are kept, and more model parameters are fitted as stars are added.
+// The encoder angles should be current; see readEncoders(). Returns kBadAlignment, without changing the model,
+// if the mount is already aligned and (ra,dec) is more than 1 degree from where the model says the mount points.
+// Returns zero if successful.
+
+SSMount::Error SSMount::addAlignmentStar ( SSAngle lonEnc, SSAngle latEnc, SSAngle ra, SSAngle dec )
+{
+    SSAngle lon, lat;
+    fundamentalToMount ( ra, dec, lon, lat );
+    
+    // check if star coordinates are within 1 degree of predicted
+    // TODO: test whether new alignment star is within 1 degree of existing alignment star(s) - prevent duplicates!
+    
+    if ( _aligned )
+    {
+        SSAngle plon, plat;
+        _model.encodersToCelestial ( lonEnc, latEnc, plon, plat );
+        if ( SSSpherical ( plon, plat ).angularSeparation ( SSSpherical ( lon, lat ) ) > SSAngle::kRadPerDeg )
+            return kBadAlignment;
+    }
+    
+    // Add alignment star, but only keep the three most recent.
+    
+    _model.addStar ( lonEnc, latEnc, lon, lat );
+    if ( _model.numStars() > 3 )
+        _model.delStar ( 0 );
+    
+    // Enable higher-order model parameters as we add stars.
+    
+    if ( _model.numStars() >= 2 )
+    {
+        _model.adjustable ( MODEL_TILT1, true );
+        _model.adjustable ( MODEL_TILT2, true );
+    }
+    
+    if ( _model.numStars() >= 3 )
+    {
+        _model.adjustable ( MODEL_MISALIGN, true );
+        _model.adjustable ( MODEL_FLEXURE, true );
+    }
+    
+    // Now recompute the mount model alignment.
+    
+    _model.align();
+    _aligned = true;
+    return kSuccess;
+}
+
+// Computes sidereal tracking rates (lonRate,latRate) on the mount's azimuth/RA and altitude/Dec axes,
+// in radians per second of encoder angle, for a target at (ra,dec) in the fundamental (J2000 mean equatorial) frame,
+// at the current time in the mount's coordinates object. The rates are the change in the target's
+// encoder angles over the next second, so they include the mount model, if any; see fundamentalToEncoders().
+// Near the celestial poles on an equatorial mount, or near the zenith on an alt-azimuth mount,
+// the rates can become very large.
+
+void SSMount::getTrackRates ( SSAngle ra, SSAngle dec, SSAngle &lonRate, SSAngle &latRate )
+{
+    // Encoder angles where the target is now.
+    
+    SSAngle lon0, lat0;
+    fundamentalToEncoders ( ra, dec, lon0, lat0 );
+    
+    // Where the target will be in one second. The sky turns 15 arcseconds of current-epoch RA per sidereal second,
+    // so subtract that much RA for one solar second, then convert back to J2000.
+    
+    SSAngle ra1 = ra, dec1 = dec;
+    _coords.transform ( kFundamental, kEquatorial, ra1, dec1 );
+    ra1 = ra1 - 15.0 * SSAngle::kRadPerArcsec * SSTime::kSiderealPerSolarDays;
+    _coords.transform ( kEquatorial, kFundamental, ra1, dec1 );
+    
+    SSAngle lon1, lat1;
+    fundamentalToEncoders ( ra1, dec1, lon1, lat1 );
+    
+    // The change in encoder angles over that second is the tracking rate.
+    
+    lonRate = modpi ( lon1 - lon0 );
+    latRate = modpi ( lat1 - lat0 );
+}
+
+// Sends sidereal tracking rates for a target at (ra,dec) in the fundamental (J2000 mean equatorial) frame
+// to the mount's motors, at most once per second; see getTrackRates() and track().
+// Does nothing if tracking is off, the mount is not aligned, or a GoTo or directional move is using the motors;
+// rates are sent at the next call after that ends. Call this after reading the mount's current position.
+// Returns zero if successful or nothing needed sending, or nonzero error code on failure.
+
+SSMount::Error SSMount::updateTracking ( SSAngle ra, SSAngle dec )
+{
+    if ( ! _tracking || ! _aligned || _slewing || _slewRate[kAzmRAAxis] != 0 || _slewRate[kAltDecAxis] != 0 )
+    {
+        _trackTime = 0.0;
+        return kSuccess;
+    }
+    
+    // Rates change slowly, so once per second is often enough.
+    
+    double now = clocksec();
+    if ( _trackTime > 0.0 && now - _trackTime < 1.0 )
+        return kSuccess;
+    
+    SSAngle lonRate, latRate;
+    getTrackRates ( ra, dec, lonRate, latRate );
+    Error err = track ( lonRate, latRate );
+    if ( err == kSuccess )
+        _trackTime = now;
+    
+    return err;
 }
 
 // Aynchronous read command. Launches read() in a background thread,
@@ -1925,6 +2102,7 @@ SSMount::Error SSMeadeMount::aligned ( bool &status )
 SSSyntaMount::SSSyntaMount ( SSMountType type, SSCoordinates &coords ) : SSMount ( type, coords )
 {
     _protocol = kSyntaDirect;
+    _model = SSMountModel ( M_2PI, M_2PI );
     _countsPerRev[kAzmRAAxis] = _countsPerRev[kAltDecAxis] = 0;
     _breakSteps[kAzmRAAxis] = _breakSteps[kAltDecAxis] = 3500;
     _aligned = false;
@@ -2081,6 +2259,26 @@ static double MAX_SPEED = degtorad ( 3.4 );
 static double SIDEREALRATE = SSAngle::kTwoPi / SSTime::kSecondsPerDay / SSTime::kSiderealPerSolarDays;
 static double LOW_SPEED_MARGIN = 128.0 * SIDEREALRATE;
 
+// Stops motion on one Synta motor controller axis (0 = Azm/RA, 1 = Alt/Dec) by decelerating,
+// and waits until the motor has fully stopped. Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSSyntaMount::mcAxisStopAndWait ( int axis )
+{
+    Error err = mcAxisStop ( axis, false );
+    if ( err != kSuccess )
+        return err;
+    
+    while ( true )
+    {
+        AxisStatus status;
+        err = mcGetAxisStatus ( axis, status );
+        if ( err != kSuccess || status.fullStop )
+            return err;
+        
+        msleep ( 100 );
+    }
+}
+
 SSMount::Error SSSyntaMount::mcAxisSlew ( int axis, double speed )
 {
     // 3.4 degrees/sec, 800X sidereal rate, is the highest speed.
@@ -2111,33 +2309,32 @@ SSMount::Error SSSyntaMount::mcAxisSlew ( int axis, double speed )
     if ( err )
         return err;
     
-    if ( ! status.fullStop )
+    bool running = ! status.fullStop;
+    if ( running )
     {
         // We need to stop the motor first if...
         
         if ( status.slewingTo || status.highSpeed || highspeed  // GOTO in action, currently high speed slewing, or will be high speed slewing
         || ( status.slewingForward != forward ) )               // Different direction
-            mcAxisStop ( axis, false );
-
-        while ( true )  // Wait until the axis stop
         {
-            err = mcGetAxisStatus ( axis, status );
+            err = mcAxisStopAndWait ( axis );
             if ( err != kSuccess )
                 return err;
-
-            if ( status.fullStop )
-                break;
-
-            msleep ( 100 );
+            
+            running = false;
         }
     }
     
-    // Set motion mode
+    // Set motion mode, unless the motor is already running at low speed in the same direction:
+    // then only the step period is changed, below, which the motor controller allows while running.
     
     string outdata;
-    err = motorCommand ( axis, 'G', formstr ( "%d%d", highspeed ? 3 : 1, forward ? 0 : 1 ), outdata );
-    if ( err )
-        return err;
+    if ( ! running )
+    {
+        err = motorCommand ( axis, 'G', formstr ( "%d%d", highspeed ? 3 : 1, forward ? 0 : 1 ), outdata );
+        if ( err )
+            return err;
+    }
     
     // Calculate and set step period.
     
@@ -2151,7 +2348,7 @@ SSMount::Error SSSyntaMount::mcAxisSlew ( int axis, double speed )
 
     string data = formstr ( "%06X", speedInt );
     err = motorCommand ( axis, 'I', data, outdata );
-    if ( err )
+    if ( err || running )
         return err;
     
     // Start motion
@@ -2186,7 +2383,15 @@ SSMount::Error SSSyntaMount::mcAxisSlewTo ( int axis, double targetPosition )
     bool forward = steps > 0;
     steps = abs ( steps );
     
-    // TODO: Might need to check whether motor has stopped.
+    // The motion mode can only be set while the motor is stopped, so stop it first if it's running,
+    // for example while tracking.
+    
+    AxisStatus status;
+    err = mcGetAxisStatus ( axis, status );
+    if ( err == kSuccess && ! status.fullStop )
+        err = mcAxisStopAndWait ( axis );
+    if ( err )
+        return err;
 
     // Check if the distance is long enough to trigger a high speed GOTO.
     // LowSpeedGotoMargin is calculated from slewing for 5 seconds at 128x sidereal rate
@@ -2263,29 +2468,52 @@ SSMount::Error SSSyntaMount::mcSetAxisPosition ( int axis, SSAngle rad )
     return err;
 }
 
+// Reads azimuth/RA and altitude/Dec axis encoder angles (lonEnc,latEnc), in radians, from Synta motor controllers.
+// Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSSyntaMount::readEncoders ( SSAngle &lonEnc, SSAngle &latEnc )
+{
+    Error err = mcGetAxisPosition ( kAzmRAAxis, lonEnc );
+    if ( err == kSuccess )
+        err = mcGetAxisPosition ( kAltDecAxis, latEnc );
+    return err;
+}
+
 // Gets mount RA/Dec in J2000 mean equatorial (fundamental) frame from Synta motor controller.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
+// If not aligned, assumes the mount is perfectly polar-aligned if equatorial, or perfectly level if alt-azimuth.
+// Once aligned, uses the mount model, and updates tracking once per second unless slewing (or tracking is off).
 // Returns zero if successful or nonzero error code on failure. Also checks slew state.
 
 SSMount::Error SSSyntaMount::read ( SSAngle &ra, SSAngle &dec )
 {
-    Error err = mcGetAxisPosition ( kAzmRAAxis, _currLon );
-    if ( err == kSuccess )
-        err = mcGetAxisPosition ( kAltDecAxis, _currLat );
+    Error err = readEncoders ( _currLon, _currLat );
     if ( err )
         return err;
     
-    // Convert from mount frame of reference to fundamental RA/Dec.
-    // Really we should use a mount model. TBD.
+    // Convert from mount axis encoder angles to fundamental RA/Dec.
     
-    mountToFundamental ( _currLon, _currLat, ra, dec );
+    encodersToFundamental ( _currLon, _currLat, ra, dec );
     
     // If slewing in progress, check to see if the slew has stopped
     
     if ( _slewing )
         slewing ( _slewing );
     
+    // Maintain sidereal tracking; ignore failures here.
+    
+    updateTracking ( ra, dec );
     return kSuccess;
+}
+
+// Sets Synta motor tracking rates (lonRate,latRate) on the azimuth/RA and altitude/Dec axes, in radians per second.
+// Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSSyntaMount::track ( SSAngle lonRate, SSAngle latRate )
+{
+    Error err = mcAxisSlew ( kAzmRAAxis, lonRate );
+    if ( err == kSuccess )
+        err = mcAxisSlew ( kAltDecAxis, latRate );
+    return err;
 }
 
 // Starts or stops slewing mount on an axis at a positive or negative rate
@@ -2316,7 +2544,12 @@ SSMount::Error SSSyntaMount::slew ( SSSlewAxis axis, int rate )
     if ( rate < 0 )
         speed = -speed;
     
-    return mcAxisSlew ( axis, speed );
+    // Record the slew so sidereal tracking pauses while slewing; see updateTracking().
+    
+    Error err = mcAxisSlew ( axis, speed );
+    if ( err == kSuccess )
+        _slewRate[axis] = rate;
+    return err;
 }
 
 // Stops any in-progress GoTo or slew, and resumes sidereal tracking.
@@ -2328,21 +2561,25 @@ SSMount::Error SSSyntaMount::stop ( void )
     if ( err == kSuccess )
         err = mcAxisStop ( kAltDecAxis, true );
     if ( err == kSuccess )
+    {
         _slewing = false;
+        _slewRate[kAzmRAAxis] = _slewRate[kAltDecAxis] = 0;
+        _trackTime = 0.0;   // motors are stopped; resume tracking at next read()
+    }
     return err;
 }
 
 // Starts SlewTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
+// Uses the mount model once aligned; until then, assumes the mount is perfectly polar-aligned if equatorial,
+// or perfectly level if altazimuth, with encoder angles equal to mount-frame coordinates.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSSyntaMount::slew ( SSAngle ra, SSAngle dec )
 {
-    // Convert from fundamental RA/Dec to mount frame of reference.
-    // Really we should use a mount model. TBD.
+    // Convert from fundamental RA/Dec to mount axis encoder angles.
 
     SSAngle lon, lat;
-    fundamentalToMount ( ra, dec, lon, lat );
+    fundamentalToEncoders ( ra, dec, lon, lat );
     
     Error err = mcAxisSlewTo ( kAzmRAAxis, lon );
     if ( err == kSuccess )
@@ -2359,24 +2596,19 @@ SSMount::Error SSSyntaMount::slew ( SSAngle ra, SSAngle dec )
 }
 
 // Syncs mount on the specified RA/Dec in J2000 mean equatorial (fundamental) coordinates.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
+// Adds the mount's current encoder angles to the mount model as an alignment star; see addAlignmentStar().
+// Returns kBadAlignment if the mount is already aligned and (ra,dec) is more than 1 degree from where it points.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSSyntaMount::sync ( SSAngle ra, SSAngle dec )
 {
-    // Convert from fundamental RA/Dec to mount frame of reference.
-    // Really we should use a mount model. TBD.
-
-    fundamentalToMount ( ra, dec, _currLon, _currLat );
-
-    Error err = mcSetAxisPosition ( kAzmRAAxis, _currLon );
-    if ( err == kSuccess )
-        err = mcSetAxisPosition ( kAltDecAxis, _currLat );
-
-    if ( err == kSuccess )
-        _aligned = true;
-
-    return err;
+    // Read current encoder angles, then add them to the mount model as an alignment star.
+    
+    Error err = readEncoders ( _currLon, _currLat );
+    if ( err )
+        return err;
+    
+    return addAlignmentStar ( _currLon, _currLat, ra, dec );
 }
 
 // Queries status of a GoTo: true = in progress, false = not slewing.
@@ -2394,15 +2626,6 @@ SSMount::Error SSSyntaMount::slewing ( bool &status )
     
     status = axstat1.slewingTo || axstat2.slewingTo;
     return err;
-}
-
-// Queries mount alignment status: true = aligned, false = not aligned.
-// Returns error code or zero if successful.
-
-SSMount::Error SSSyntaMount::aligned ( bool &status )
-{
-    status = _aligned;
-    return kSuccess;
 }
 
 // Overrides and mount-specific methods for Celestron AUX mount motor controllers.
@@ -2644,19 +2867,17 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
     return kSuccess;
 }
 
-// Gets mount RA/Dec in J2000 mean equatorial (fundamental) frame from Celestron AUX motor controller.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
-// Returns zero if successful or nonzero error code on failure. Also checks slew state.
+// Reads azimuth/RA and altitude/Dec axis encoder angles (lonEnc,latEnc), in radians, from Celestron AUX motor controllers.
+// Returns zero if successful or nonzero error code on failure.
 
-SSMount::Error SSCelestronAUXMount::read ( SSAngle &ra, SSAngle &dec )
+SSMount::Error SSCelestronAUXMount::readEncoders ( SSAngle &lonEnc, SSAngle &latEnc )
 {
-    Error err = kSuccess;
     uint32_t pos[2] = { 0 };
     
     for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
     {
         uint8_t len = 0, data[256] = { 0 };
-        err = commandAUXDevice ( kMCGetPosition, kAzimuthMC + axis, 0, nullptr, len, data );
+        Error err = commandAUXDevice ( kMCGetPosition, kAzimuthMC + axis, 0, nullptr, len, data );
         if ( err != kSuccess )
             return err;
         
@@ -2666,40 +2887,69 @@ SSMount::Error SSCelestronAUXMount::read ( SSAngle &ra, SSAngle &dec )
             return kInvalidOutput;
     }
     
-    _currLon = stepsToRadians ( pos[kAzmRAAxis] );
-    _currLat = stepsToRadians ( pos[kAltDecAxis] );
+    lonEnc = stepsToRadians ( pos[kAzmRAAxis] );
+    latEnc = stepsToRadians ( pos[kAltDecAxis] );
+    return kSuccess;
+}
 
-    // Convert from mount frame of reference to fundamental RA/Dec.
-    // Really we should use a mount model. TBD.
+// Gets mount RA/Dec in J2000 mean equatorial (fundamental) frame from Celestron AUX motor controller.
+// If not aligned, assumes the mount is perfectly polar-aligned if equatorial, or perfectly level if alt-azimuth.
+// Once aligned, uses the mount model, and updates tracking once per second unless slewing (or tracking is off).
+// Returns zero if successful or nonzero error code on failure. Also checks slew state.
 
-    SSAngle lon = _currLon, lat = _currLat;
-    if ( _aligned )
-        _model.encodersToCelestial ( _currLon, _currLat, lon, lat );
-    mountToFundamental ( lon, lat, ra, dec );
+SSMount::Error SSCelestronAUXMount::read ( SSAngle &ra, SSAngle &dec )
+{
+    Error err = readEncoders ( _currLon, _currLat );
+    if ( err )
+        return err;
+
+    // Convert from mount axis encoder angles to fundamental RA/Dec.
+
+    encodersToFundamental ( _currLon, _currLat, ra, dec );
 
     // If slewing in progress, check to see if the slew has stopped
     
     if ( _slewing )
         slewing ( _slewing );
     
+    // Maintain sidereal tracking; ignore failures here.
+    
+    updateTracking ( ra, dec );
+    return kSuccess;
+}
+
+// Sets Celestron AUX motor tracking rates (lonRate,latRate) on the azimuth/RA and altitude/Dec axes, in radians per second.
+// Each rate is sent as a positive or negative track command, with its size in units of 1/1024 arcsecond per second.
+// Returns zero if successful or nonzero error code on failure.
+
+SSMount::Error SSCelestronAUXMount::track ( SSAngle lonRate, SSAngle latRate )
+{
+    double rates[2] = { lonRate, latRate };
+    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
+    {
+        double rate = round ( fabs ( rates[axis] ) * SSAngle::kArcsecPerRad * 1024.0 );
+        uint32_t irate = (uint32_t) min ( rate, (double) 0xFFFFFF );
+        uint8_t len = 0, data[3] = { (uint8_t) ( irate >> 16 ), (uint8_t) ( irate >> 8 ), (uint8_t) irate };
+        uint8_t cmd = rates[axis] < 0.0 ? kMCTrackNegative : kMCTrackPositive;
+        Error err = commandAUXDevice ( cmd, kAzimuthMC + axis, 3, data, len, nullptr );
+        if ( err != kSuccess )
+            return err;
+    }
+    
     return kSuccess;
 }
 
 // Starts GoTo target RA/Dec coordinates in J2000 mean equatorial (fundamental) frame.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
+// Uses the mount model once aligned; until then, assumes the mount is perfectly polar-aligned if equatorial,
+// or perfectly level if altazimuth, with encoder angles equal to mount-frame coordinates.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSCelestronAUXMount::slew ( SSAngle ra, SSAngle dec )
 {
-    // Convert from fundamental RA/Dec to mount frame of reference.
+    // Convert from fundamental RA/Dec to mount axis encoder angles.
 
-    double lon, lat;
-    SSAngle mlon, mlat;
-    fundamentalToMount ( ra, dec, mlon, mlat );
-    if ( _aligned )
-        _model.celestialToEncoders ( mlon, mlat, lon, lat );
-    else
-        { lon = mlon; lat = mlat; }
+    SSAngle lon, lat;
+    fundamentalToEncoders ( ra, dec, lon, lat );
     
     int32_t steps[2] = { 0 };
     steps[0] = radiansToSteps ( lon );
@@ -2740,11 +2990,6 @@ SSMount::Error SSCelestronAUXMount::slew ( SSSlewAxis axis, int rate )
     if ( abs ( rate ) > maxSlewRate() )
         return kInvalidInput;
     
-    // TODO: If we have stopped slewing on both axes, get the current sidereal tracking mode
-    
-    if ( _slewRate[kAzmRAAxis] == 0 && _slewRate[kAltDecAxis] == 0 )
-        ;
-
     uint8_t data = abs ( rate );
     uint8_t cmd = rate > 0 ? kMCMovePositive : kMCMoveNegative;
     uint8_t dst = axis == kAzmRAAxis ? kAzimuthMC : kAltitudeMC;
@@ -2754,12 +2999,9 @@ SSMount::Error SSCelestronAUXMount::slew ( SSSlewAxis axis, int rate )
     if ( err )
         return err;
     
-    // If we have stopped slewing on both axes, restore the original tracking mode
-    
+    // Record the slew so sidereal tracking pauses while slewing; see updateTracking().
+
     _slewRate[ axis ] = rate;
-    if ( _slewRate[kAzmRAAxis] == 0 && _slewRate[kAltDecAxis] == 0 )
-        ; // TODO: setTrackingMode ( _trackMode );
-    
     return kSuccess;
 }
 
@@ -2771,83 +3013,27 @@ SSMount::Error SSCelestronAUXMount::stop ( void )
     Error err0 = slew ( kAzmRAAxis, 0 );
     Error err1 = slew ( kAltDecAxis, 0 );
     if ( err0 == kSuccess && err1 == kSuccess )
+    {
         _slewing = false;
+        _trackTime = 0.0;   // motors are stopped; resume tracking at next read()
+    }
     return err0 == kSuccess ? err1 : err0;
 }
 
 // Syncs mount on the specified RA/Dec in J2000 mean equatorial (fundamental) coordinates.
-// Assumes mount is perfectly polar-aligned if equatorial, or perfectly level if altazimuth!
+// Adds the mount's current encoder angles to the mount model as an alignment star; see addAlignmentStar().
+// Returns kBadAlignment if the mount is already aligned and (ra,dec) is more than 1 degree from where it points.
 // Returns zero if successful or nonzero error code on failure.
 
 SSMount::Error SSCelestronAUXMount::sync ( SSAngle ra, SSAngle dec )
 {
-    SSAngle lon, lat;
-    fundamentalToMount ( ra, dec, lon, lat );
+    // Read current encoder angles, then add them to the mount model as an alignment star.
     
-    // check if star coordinates are within 1 degree of predicted
-    // TODO: test whether new alignment star is within 1 degree of existing alignment star(s) - prevent duplicates!
+    Error err = readEncoders ( _currLon, _currLat );
+    if ( err )
+        return err;
     
-    if ( _aligned )
-    {
-        SSAngle plon, plat;
-        _model.encodersToCelestial ( _currLon, _currLat, plon, plat );
-        if ( SSSpherical ( plon, plat ).angularSeparation ( SSSpherical ( lon, lat ) ) > SSAngle::kRadPerDeg )
-            return kBadAlignment;
-    }
-    
-    // Add alignment star, but only keep the three most recent.
-    
-    _model.addStar ( _currLon, _currLat, lon, lat );
-    if ( _model.numStars() > 3 )
-        _model.delStar ( 0 );
-    
-    // Enable higher-order model parameters as we add stars.
-    
-    if ( _model.numStars() >= 2 )
-    {
-        _model.adjustable ( MODEL_TILT1, true );
-        _model.adjustable ( MODEL_TILT2, true );
-    }
-    
-    if ( _model.numStars() >= 3 )
-    {
-        _model.adjustable ( MODEL_MISALIGN, true );
-        _model.adjustable ( MODEL_FLEXURE, true );
-    }
-    
-    // Now recompute the mount model alignment.
-    
-    _model.align();
-    _aligned = true;
-    return kSuccess;
-    
-    /* For posterity's sake, here's how we did it before using the mount model:
-    // Convert from fundamental RA/Dec to mount frame of reference.
-
-    fundamentalToMount ( ra, dec, _currLon, _currLat );
-    
-    int32_t steps[2] = { 0 };
-    steps[0] = radiansToSteps ( _currLon );
-    steps[1] = radiansToSteps ( _currLat );
-    
-    Error err = kSuccess;
-    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
-    {
-        uint8_t len = 0, data[256] = { 0 };
-        
-        data[0] = steps[axis] >> 16;
-        data[1] = steps[axis] >> 8;
-        data[2] = steps[axis];
-        
-        err = commandAUXDevice ( kMCSetPosition, kAzimuthMC + axis, 3, data, len, nullptr );
-        if ( err != kSuccess )
-            break;
-    }
-
-    if ( err == kSuccess )
-        _aligned = true;
-    
-    return err; */
+    return addAlignmentStar ( _currLon, _currLat, ra, dec );
 }
 
 // Queries status of a GoTo: true = in progress, false = not slewing.
