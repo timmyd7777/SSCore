@@ -2581,11 +2581,9 @@ SSMount::Error SSSyntaMount::read ( SSAngle &ra, SSAngle &dec )
         slewing ( _slewing );
     
     // Start leg two of a GoTo when leg one finishes; ignore failures here.
-    
-    gotoLegTwo();
-    
     // Maintain sidereal tracking; ignore failures here.
-    
+   
+    gotoLegTwo();
     updateTracking ( ra, dec );
     return kSuccess;
 }
@@ -2999,11 +2997,9 @@ SSMount::Error SSCelestronAUXMount::read ( SSAngle &ra, SSAngle &dec )
         slewing ( _slewing );
     
     // Start leg two of a GoTo when leg one finishes; ignore failures here.
-    
-    gotoLegTwo();
-    
     // Maintain sidereal tracking; ignore failures here.
     
+    gotoLegTwo();
     updateTracking ( ra, dec );
     return kSuccess;
 }
