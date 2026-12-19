@@ -100,7 +100,7 @@ protected:
     SSAngle _slewLon, _slewLat; // GoTo target coordinates, in mount frame (kEquatorial or kHorizon).
     SSAngle _trackRA, _trackDec;// Tracking target coordinataes, in fundamental (J2000 mean equatorial) frame.
     SSAngle _gotoRA, _gotoDec;  // GoTo target coordinates in fundamental (J2000 mean equatorial) frame, radians; see gotoLegOne().
-    bool    _gotoLegTwo;        // true while leg one of a two-leg GoTo is running, and leg two is still to come.
+    bool    _gotoLegTwo;        // true if leg two of a two-leg GoTo is needed (i.e. while leg one is running, and leg two is yet to come).
     
     double      _slewTime[2];   // slew start time (seconds since midnight) on RA/Azm [0] and Alt/Dec [1] axes
     int         _slewRate[2];   // Current slew rate on RA/Azm [0] and Alt/Dec [1] axes
