@@ -929,7 +929,8 @@ void SSMount::encodersToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSA
 
 // Adds mount axis encoder angles (lonEnc,latEnc), in radians, to the mount model as an alignment star
 // at (ra,dec) in the fundamental (J2000 mean equatorial) frame, then recomputes the model and marks the mount aligned.
-// Only the three most recent stars are kept, and more model parameters are fitted as stars are added.
+// A star within 10 degrees of an existing alignment star replaces it. Only the three most recent stars are kept,
+// and more model parameters are fitted as stars are added.
 // The encoder angles should be current; see readEncoders(). Returns kBadAlignment, without changing the model,
 // if the mount is already aligned and (ra,dec) is more than 1 degree from where the model says the mount points.
 // Returns zero if successful.
@@ -940,7 +941,6 @@ SSMount::Error SSMount::addAlignmentStar ( SSAngle lonEnc, SSAngle latEnc, SSAng
     fundamentalToMount ( ra, dec, lon, lat );
     
     // check if star coordinates are within 1 degree of predicted
-    // TODO: test whether new alignment star is within 1 degree of existing alignment star(s) - prevent duplicates!
     
     if ( _aligned )
     {
@@ -949,6 +949,15 @@ SSMount::Error SSMount::addAlignmentStar ( SSAngle lonEnc, SSAngle latEnc, SSAng
         if ( SSSpherical ( plon, plat ).angularSeparation ( SSSpherical ( lon, lat ) ) > SSAngle::kRadPerDeg )
             return kBadAlignment;
     }
+    
+    // If the new star is within 10 degrees of an existing alignment star, replace that star instead of adding another:
+    // nearby stars add little information, and fitting more model terms to them makes the model unstable.
+    // The replacement is added at the end, as the most recent star.
+    
+    SSAngle nearestDistance;
+    int nearest = _model.nearestStar ( SSSpherical ( lon, lat ), nearestDistance );
+    if ( nearest >= 0 && nearestDistance < SSAngle::fromDegrees ( 10.0 ) )
+        _model.delStar ( nearest );
     
     // Add alignment star, but only keep the three most recent.
     
