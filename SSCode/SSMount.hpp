@@ -88,7 +88,7 @@ protected:
     SSMountType     _type;      // Physical mount type
     SSMountProtocol _protocol;  // Mount communication protocol identifier
     SSCoordinates &_coords;     // Reference to SSCoordinates object containing mount's geographic location and current date/time
-    SSMountModel    _model;     // Celestial alignment model; used by Synta Direct and Celestron AUX mounts.
+    SSMountModel    _model;     // Celestial alignment model, from encoder angles to mount frame; used by Synta Direct and Celestron AUX mounts.
     
     SSSerial    _serial;        // Serial port used for communication; invalid if not connected
     SSSocket    _socket;        // Socket used for communcation; invalid if not connected
@@ -99,6 +99,8 @@ protected:
     SSAngle _currLon, _currLat; // Most recent coordinates, in mount frame (kEquatorial or kHorizon).
     SSAngle _slewLon, _slewLat; // GoTo target coordinates, in mount frame (kEquatorial or kHorizon).
     SSAngle _trackRA, _trackDec;// Tracking target coordinataes, in fundamental (J2000 mean equatorial) frame.
+    SSAngle _gotoRA, _gotoDec;  // GoTo target coordinates in fundamental (J2000 mean equatorial) frame, radians; see gotoLegOne().
+    bool    _gotoLegTwo;        // true if leg two of a two-leg GoTo is needed (i.e. while leg one is running, and leg two is yet to come).
     
     double      _slewTime[2];   // slew start time (seconds since midnight) on RA/Azm [0] and Alt/Dec [1] axes
     int         _slewRate[2];   // Current slew rate on RA/Azm [0] and Alt/Dec [1] axes
@@ -106,6 +108,7 @@ protected:
     bool        _connected;     // true if serial port or socket connection to mount is currently open.
     bool        _aligned;       // true it mount has been star-aligned; false otherwise.
     bool        _tracking;      // true if mount is should track sidereal motion when not slewing.
+    double      _trackTime;     // clocksec() time when sidereal tracking rates were last sent to motors, in seconds; zero to send at next read()
     string      _version;       // mount controller firmware version string, read from mount during connect()
 
     mutex       _cmdMtx;        // for preventing resource contention with asynchronous command calls
@@ -119,6 +122,11 @@ protected:
     Error serialCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     Error socketCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     static SSAngle angularRate ( int rate );  // converts integer slew rate identifier to angular rate in radians/second.
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );   // starts GoTo to encoder angles in radians; fast or slow
+    Error updateTracking ( SSAngle ra, SSAngle dec );     // sends sidereal tracking rates for J2000 (ra,dec) to motors, at most once per second
+    Error addAlignmentStar ( SSAngle lonEnc, SSAngle latEnc, SSAngle ra, SSAngle dec );   // adds encoder angles (lonEnc,latEnc) as mount model alignment star at J2000 (ra,dec)
+    Error gotoLegOne ( SSAngle ra, SSAngle dec );         // starts leg one of two-leg GoTo to J2000 (ra,dec), absorbing gear backlash
+    Error gotoLegTwo ( void );                            // starts leg two of two-leg GoTo, once leg one has finished
     
 public:
     // Constructor, destructor
@@ -141,6 +149,9 @@ public:
     bool isGoTo ( void ) { return _type == kAltAzimuthGotoMount || _type == kEquatorialGotoMount; }
     void fundamentalToMount ( SSAngle ra, SSAngle dec, SSAngle &lon, SSAngle &lat );
     void mountToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSAngle &dec );
+    void fundamentalToEncoders ( SSAngle ra, SSAngle dec, SSAngle &lon, SSAngle &lat );
+    void encodersToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSAngle &dec );
+    void getTrackRates ( SSAngle ra, SSAngle dec, SSAngle &lonRate, SSAngle &latRate );
 
     // Open and close serial or socket connection to mount
     
@@ -168,6 +179,7 @@ public:
     // High-level mount commands, synchronous versions
     
     virtual Error read ( SSAngle &ra, SSAngle &dec );            // get current mount RA/Dec coordinates and slewing state
+    virtual Error readEncoders ( SSAngle &lonEnc, SSAngle &latEnc ); // get current azimuth/RA and altitude/Dec axis encoder angles in radians
     virtual Error slew ( SSAngle ra, SSAngle dec );              // start GoTo slewing to target RA/Dec coordinates at fastest possible rate
     virtual Error slew ( SSSlewAxis axis, int rate );            // start or stop slewing mount on an axis at a positive or negative rate
     virtual Error stop ( void );                                 // stop slewing, cancel any in-progress GoTo, and resume sidereal tracking
@@ -176,6 +188,7 @@ public:
     virtual Error aligned ( bool &status );                      // queries whether mount is currently aligned or not
     virtual Error tracking ( bool &state );                      // queries whether mount is currently tracking sidereal motion, or not.
     virtual Error tracking ( bool state );                       // starts or stops sidereal tracking.
+    virtual Error track ( SSAngle lonRate, SSAngle latRate );    // sets motor tracking rates on azimuth/RA and altitude/Dec axes, in radians/second
     virtual Error setTime ( SSTime time );                       // send local date, time, and time zone to mount
     virtual Error setSite ( SSSpherical site );                  // send local site longitude and latitude to mount
     virtual Error getTime ( SSTime &time );                      // read local date, time, and time zone from mount
@@ -282,8 +295,6 @@ protected:
     int _highSpeedRatio[2];     // high vs low motor speed motor ratio on both axes
     int _stepTimerFreq[2];      // frequency of stepping timer interrupt on both axes
     int _breakSteps[2];         // Break steps from slewing to stop on both axes
-    
-    bool _aligned;              // true if sync() has succeeded; false otherwise
 
     // axis status returned by mcGetAxisStatus()
     
@@ -299,15 +310,17 @@ protected:
     
     Error motorCommand ( int axis, char cmd, string input, string &output );
     Error mcAxisStop ( int axis, bool instant );
+    Error mcAxisStopAndWait ( int axis );
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );
     Error mcAxisSlew ( int axis, double speed );    // speed in radians/sec
-    Error mcAxisSlewTo ( int axis, double radians );
+    Error mcAxisSlewTo ( int axis, double radians, bool fast );
     Error mcGetAxisStatus ( int axis, AxisStatus &status );
     Error mcGetAxisPosition ( int axis, SSAngle &radians );
     Error mcSetAxisPosition ( int axis, SSAngle radians );
 
     int angleToStep ( int axis, double rad ) { return _countsPerRev[axis] * rad / SSAngle::kTwoPi; }
     double stepToAngle ( int axis, int step ) { return SSAngle::kTwoPi * step / _countsPerRev[axis]; }
-    int radSpeedToInt ( int axis, double rad ) { return _stepTimerFreq[axis] / angleToStep ( axis, rad ); }
+    int radSpeedToInt ( int axis, double rad ) { return (int) round ( _stepTimerFreq[axis] * SSAngle::kTwoPi / ( _countsPerRev[axis] * rad ) ); }
     
 public:
     
@@ -316,12 +329,13 @@ public:
     virtual int maxSlewRate ( void ) { return 4; }
     virtual Error connect ( const string &path, uint16_t port );
     virtual Error read ( SSAngle &ra, SSAngle &dec );
+    virtual Error track ( SSAngle lonRate, SSAngle latRate );
+    virtual Error readEncoders ( SSAngle &lonEnc, SSAngle &latEnc );
     virtual Error slew ( SSAngle ra, SSAngle dec );
     virtual Error slew ( SSSlewAxis axis, int rate );
     virtual Error stop ( void );
     virtual Error sync ( SSAngle ra, SSAngle dec );
     virtual Error slewing ( bool &status );
-    virtual Error aligned ( bool &status );
 };
 
 // Overrides for Celestron AUX port mount communication.
@@ -363,6 +377,8 @@ protected:
         kMCGotoFast = 0x02,         // Goto position at fastest rate. Position is signed 24-bit fraction of a full rotation.
         kMCSetPosition = 0x04,      // Set position. Position is signed 24-bit fraction of a full rotation.
         kMCGetModel = 0x05,         // Returns the model number of the telescope
+        kMCTrackPositive = 0x06,    // Track positive at a rate given as unsigned 24-bit number in units of 1/1024 arcsec/second.
+        kMCTrackNegative = 0x07,    // Track negative at a rate given as unsigned 24-bit number in units of 1/1024 arcsec/second.
         kMCGotoDone = 0x13,         // Checks if Goto is complete, where 0x00 = not done, 0xff = done.
         kMCGotoSlow = 0x17,         // Goto position with slow rate. Position is signed 24-bit fraction of a full rotation.
         kMCMovePositive = 0x24,     // Move positive (up/right) at rate 0 - 9, rate = 0 means stop.
@@ -377,6 +393,7 @@ protected:
     Error recvAUXPacket ( uint8_t &cmd, uint8_t &len, uint8_t *data, uint8_t &src, uint8_t &dst );
     Error commandAUXDevice ( uint8_t cmd, uint8_t dst, uint8_t sendLen, uint8_t *sendData, uint8_t &recvLen, uint8_t *recvData );
     Error connectHCPassThru ( const string &path );
+    virtual Error slewEncoders ( SSAngle lonEnc, SSAngle latEnc, bool fast );
     
     static constexpr double kStepsPerRad = 0x01000000 / SSAngle::kTwoPi; // 2670176.85772
     static double stepsToRadians ( int32_t steps ) { return steps / kStepsPerRad; }
@@ -389,6 +406,8 @@ public:
 
     virtual Error connect ( const string &path, uint16_t port );
     virtual Error read ( SSAngle &ra, SSAngle &dec );
+    virtual Error track ( SSAngle lonRate, SSAngle latRate );
+    virtual Error readEncoders ( SSAngle &lonEnc, SSAngle &latEnc );
     virtual Error slew ( SSAngle ra, SSAngle dec );
     virtual Error slew ( SSSlewAxis axis, int rate );
     virtual Error stop ( void );
