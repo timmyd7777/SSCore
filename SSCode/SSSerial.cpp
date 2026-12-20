@@ -8,47 +8,100 @@
 // on MacOS, Windows, and Linux. Currently not supported on iOS or Android.
 
 #include "SSSerial.hpp"
+#include "SSUtilities.hpp"
 
 #ifdef _MSC_VER
 
-// SSSerial::listPorts() obtains a list of names of available COM or LPT ports.
-// Vectors of found port name and DOS path strings are returned in (names) and (paths)
-// The function returns the number of ports actually detected.
-// Based on sample code by P.J. Naughter (pjn@indigo.ie).
+#include <setupapi.h>
+#include <algorithm>
+#pragma comment ( lib, "setupapi.lib" )
 
-int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
+// GUID of the "Ports (COM & LPT)" device setup class: GUID_DEVCLASS_PORTS in devguid.h,
+// defined here so this file doesn't need initguid.h.
+
+static const GUID kPortsClassGUID = { 0x4d36e978, 0xe325, 0x11ce, { 0xbf, 0xc1, 0x08, 0x00, 0x2b, 0xe1, 0x03, 0x18 } };
+
+// Returns the number in a COM port name (port), for example 3 for "COM3"; used to sort ports by number.
+
+static int comPortNumber ( const string &port )
 {
-    const char *pszPortType = "COM"; // or "LPT" to list parallel ports
-	int		    nNumPorts = 0;
+    return atoi ( port.c_str() + 3 );
+}
 
-    // Use the QueryDosDevice API to look for all devices of the form COMx.
-	// This is a better solution as it means that no ports have to be opened at all.
+// SSSerial::listPorts() obtains a list of available COM ports, without opening any of them.
+// Vectors of port names (like "COM3"), DOS paths (like "\\.\COM3"), and driver descriptions
+// (like "Prolific USB-to-Serial Comm Port") are returned in (names), (paths), and (descriptions),
+// sorted by port number; each port's name, path, and description are at the same index.
+// Descriptions come from SetupAPI, without leading or trailing whitespace; COM ports it doesn't list (such as some virtual ports)
+// are found with QueryDosDevice() and have empty descriptions. Returns the number of ports found.
 
-    TCHAR szDevices[65535] = { 0 }, *pszCurrentDevice = NULL;
-	DWORD i, dwChars = QueryDosDevice ( NULL, szDevices, 65535 );
-
-	for ( i = 0; i < dwChars && szDevices[i] != '\0'; i++ )
-	{
-		// Get the current device name.
-
-		pszCurrentDevice = &szDevices[i];
-
-		// If it starts with "COM" or "LPT" then add it to the array which will be returned
-
-		if ( strncmp ( pszCurrentDevice, pszPortType, 3 ) == 0 )
+int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions )
+{
+    vector<pair<string,string>> ports;  // port name ("COM3") and driver description of each port found
+    
+    // List present devices in the Ports class, keeping COM ports and skipping LPT ports.
+    
+    HDEVINFO devs = SetupDiGetClassDevsA ( &kPortsClassGUID, NULL, NULL, DIGCF_PRESENT );
+    if ( devs != INVALID_HANDLE_VALUE )
+    {
+        SP_DEVINFO_DATA info = { 0 };
+        info.cbSize = sizeof ( info );
+        for ( DWORD i = 0; SetupDiEnumDeviceInfo ( devs, i, &info ); i++ )
         {
-			names.push_back ( string ( pszCurrentDevice ) );
-            paths.push_back ( "\\\\.\\" + string ( pszCurrentDevice ) );
-            nNumPorts++;
+            HKEY key = SetupDiOpenDevRegKey ( devs, &info, DICS_FLAG_GLOBAL, 0, DIREG_DEV, KEY_READ );
+            if ( key == INVALID_HANDLE_VALUE )
+                continue;
+            
+            char portName[256] = { 0 };
+            DWORD size = sizeof ( portName ) - 1, type = 0;
+            LONG result = RegQueryValueExA ( key, "PortName", NULL, &type, (LPBYTE) portName, &size );
+            RegCloseKey ( key );
+            if ( result != ERROR_SUCCESS || type != REG_SZ || strncmp ( portName, "COM", 3 ) != 0 )
+                continue;
+            
+            char description[256] = { 0 };
+            if ( ! SetupDiGetDeviceRegistryPropertyA ( devs, &info, SPDRP_DEVICEDESC, NULL, (PBYTE) description, sizeof ( description ) - 1, NULL ) )
+                description[0] = '\0';
+            
+            ports.push_back ( { string ( portName ), string ( description ) } );
         }
+        
+        SetupDiDestroyDeviceInfoList ( devs );
+    }
+    
+    // Add COM ports that SetupAPI missed. QueryDosDevice() fails if the buffer is too small, so grow it until it fits.
+    
+    vector<char> devices ( 65536 );
+    DWORD chars = 0;
+    while ( ( chars = QueryDosDeviceA ( NULL, devices.data(), (DWORD) devices.size() ) ) == 0
+           && GetLastError() == ERROR_INSUFFICIENT_BUFFER && devices.size() < 0x1000000 )
+        devices.resize ( devices.size() * 2 );
+    
+    for ( const char *device = devices.data(); device < devices.data() + chars && *device != '\0'; device += strlen ( device ) + 1 )
+    {
+        if ( strncmp ( device, "COM", 3 ) != 0 )
+            continue;
+        
+        bool found = false;
+        for ( auto &port : ports )
+            if ( port.first == device )
+                found = true;
+        
+        if ( ! found )
+            ports.push_back ( { string ( device ), string() } );
+    }
+    
+    // Sort by port number, then return names, paths, and descriptions.
+    
+    std::sort ( ports.begin(), ports.end(), [] ( const pair<string,string> &a, const pair<string,string> &b ) { return comPortNumber ( a.first ) < comPortNumber ( b.first ); } );
+    for ( auto &port : ports )
+    {
+        names.push_back ( port.first );
+        paths.push_back ( "\\\\.\\" + port.first );
+        descriptions.push_back ( trim ( port.second ) );
+    }
 
-		// Go to next NULL character
-
-		while ( szDevices[i] != '\0' )
-			i++;
-	}
-
-	return nNumPorts;
+    return (int) ports.size();
 }
 
 // SSSerial::openPort() opens a serial port with the specified path, in raw mode with no flow control,
@@ -303,31 +356,41 @@ int SSSerial::outputBytes ( void )
 
 #if TARGET_OS_OSX
 
-// Finds all available serial ports using IOKit, and returns
-// the number of resources available.  Based on Apple Developer sample code.
-// (names): vector of strings which will recieve the "friendly names" of the serial ports.
-// (paths): vector of strings which will recieve the BSD paths to the serial port device "files".
-// The function returns the number of serial ports actually found.
+// Returns the string value of the IOKit registry property (key) of a serial port (service), or an empty string
+// if it has none. If (searchParents) is true, also searches the port's parents in the registry, for example
+// to find the USB device that a USB serial adapter port belongs to.
 
-int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
+static string serialPortProperty ( io_object_t service, CFStringRef key, bool searchParents )
 {
-    int                     n;
-    kern_return_t           kernResult;
-    mach_port_t             masterPort;
-    CFMutableDictionaryRef  classesToMatch;
-    io_iterator_t           SerialPortOSXIterator;
-    io_object_t             serialService;
-
-    // Get the mach port used to initiate communication with the IOKit.
+    CFTypeRef value = searchParents
+        ? IORegistryEntrySearchCFProperty ( service, kIOServicePlane, key, kCFAllocatorDefault, kIORegistryIterateRecursively | kIORegistryIterateParents )
+        : IORegistryEntryCreateCFProperty ( service, key, kCFAllocatorDefault, 0 );
     
-    kernResult = IOMasterPort ( MACH_PORT_NULL, &masterPort ) ;
-    if ( kernResult != KERN_SUCCESS )
-        return ( 0 );
+    string result;
+    if ( value != NULL )
+    {
+        char str[256] = { 0 };
+        if ( CFGetTypeID ( value ) == CFStringGetTypeID() && CFStringGetCString ( (CFStringRef) value, str, sizeof ( str ), kCFStringEncodingUTF8 ) )
+            result = str;
+        CFRelease ( value );
+    }
+    
+    return result;
+}
 
+// Finds all available serial ports using IOKit, without opening any of them. Based on Apple Developer sample code.
+// (names): vector of strings which will recieve the device names of the serial ports (like "usbserial-1420").
+// (paths): vector of strings which will recieve the BSD paths to the serial port device "files" (like "/dev/cu.usbserial-1420").
+// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller"),
+// without leading or trailing whitespace, or empty strings for other ports (like "Bluetooth-Incoming-Port").
+// Each port's name, path, and description are at the same index. The function returns the number of serial ports actually found.
+
+int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions )
+{
     // Create a matching dictionary that specifies an IOService class match.
     // Serial devices are instances of class IOSerialBSDClient.
     
-    classesToMatch = IOServiceMatching ( kIOSerialBSDServiceValue );
+    CFMutableDictionaryRef classesToMatch = IOServiceMatching ( kIOSerialBSDServiceValue );
     if ( classesToMatch == NULL )
         return ( 0 );
      
@@ -337,48 +400,41 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
           
     CFDictionarySetValue ( classesToMatch, CFSTR ( kIOSerialBSDTypeKey ), CFSTR ( kIOSerialBSDAllTypes ) );
 
-    // Look up registered IOService objects that match a matching dictionary.
-    // This is the preferred method of finding IOService objects currently registered by IOKit.
-         
-    kernResult = IOServiceGetMatchingServices ( masterPort, classesToMatch, &SerialPortOSXIterator );
-    if ( kernResult != KERN_SUCCESS )
+    // Look up registered IOService objects that match the dictionary, which this call releases.
+    // MACH_PORT_NULL selects the default IOKit port, without IOMasterPort(), which is deprecated.
+    
+    io_iterator_t iterator = 0;
+    if ( IOServiceGetMatchingServices ( MACH_PORT_NULL, classesToMatch, &iterator ) != KERN_SUCCESS )
         return ( 0 );
     
-    // Given an iterator across the serial devices returned, get their names and BSD paths.
+    // Get each serial port's device name and BSD path, and the USB product name of the USB device it belongs to, if any,
+    // which newer macOS versions also store under "kUSBProductString". Only keep ports with both a name and a path,
+    // so names, paths, and descriptions stay paired.
     
-    n = 0;
-    while ( ( serialService = IOIteratorNext ( SerialPortOSXIterator ) ) )
+    int n = 0;
+    io_object_t service = 0;
+    while ( ( service = IOIteratorNext ( iterator ) ) )
     {
-        CFStringRef serialNameAsCFString;
-        CFStringRef bsdPathAsCFString;
-
-        // Create a instantaneous snapshot of a registry entry property.
+        string device = serialPortProperty ( service, CFSTR ( kIOTTYDeviceKey ), false );
+        string path = serialPortProperty ( service, CFSTR ( kIOCalloutDeviceKey ), false );
+        string product = serialPortProperty ( service, CFSTR ( "USB Product Name" ), true );
+        if ( product.empty() )
+            product = serialPortProperty ( service, CFSTR ( "kUSBProductString" ), true );
+        IOObjectRelease ( service );
         
-        serialNameAsCFString = (CFStringRef) IORegistryEntryCreateCFProperty ( serialService, CFSTR ( kIOTTYDeviceKey ), kCFAllocatorDefault, 0 );
-        if ( serialNameAsCFString )
-        {
-            char name[256] = { 0 };
-            CFStringGetCString ( serialNameAsCFString, name, 256, kCFStringEncodingASCII );
-            CFRelease ( serialNameAsCFString );
-            names.push_back ( string ( name ) );
-        }
+        if ( device.empty() || path.empty() )
+            continue;
         
-        bsdPathAsCFString = (CFStringRef) IORegistryEntryCreateCFProperty ( serialService, CFSTR ( kIOCalloutDeviceKey ), kCFAllocatorDefault, 0 );
-        if ( bsdPathAsCFString )
-        {
-            char path[256] = { 0 };
-            CFStringGetCString ( bsdPathAsCFString, path, 256, kCFStringEncodingASCII );
-            CFRelease ( bsdPathAsCFString );
-            paths.push_back ( string ( path ) );
-        }
-        
+        names.push_back ( device );
+        paths.push_back ( path );
+        descriptions.push_back ( trim ( product ) );
         n++;
     }
     
-    // Release the object handle previously returned by IOKitLib.
+    // Release the iterator previously returned by IOKitLib.
     // Return the number of serial devices found.
     
-    IOObjectRelease (SerialPortOSXIterator);
+    IOObjectRelease ( iterator );
     return ( n );
 }
 
@@ -386,54 +442,109 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
 
 #include <stdlib.h>
 #include <dirent.h>
+#include <limits.h>
+#include <algorithm>
 
-int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
+// Returns the canonical absolute path that (path) resolves to, following symbolic links,
+// or an empty string if it doesn't exist.
+
+static string resolvedPath ( const string &path )
 {
-    int n, nPorts = 0;
-    struct dirent **namelist = NULL;
-    const char *sysdir = "/dev/";
-    char devicedir[256] = { 0 };
-    
-    // Scan through /dev and look for all tty devices
+    char resolved[PATH_MAX] = { 0 };
+    return realpath ( path.c_str(), resolved ) ? string ( resolved ) : string();
+}
 
-    n = scandir ( sysdir, &namelist, NULL, NULL );
-    if ( n < 0 ) {
-        return ( 0 );
-    }
+// Returns (path) without its last component, like the dirname command.
 
-    for ( int i = 0; i < n; i++ )
+static string parentPath ( const string &path )
+{
+    size_t slash = path.find_last_of ( '/' );
+    return slash == string::npos ? string() : path.substr ( 0, slash );
+}
+
+// Returns the first line of the text file at (path), without leading or trailing whitespace,
+// or an empty string if it can't be read.
+
+static string firstLine ( const string &path )
+{
+    string line;
+    FILE *file = fopen ( path.c_str(), "r" );
+    if ( file )
     {
-        if ( strncmp ( namelist[i]->d_name, "tty", 3 ) == 0 )
-        {
-            // Construct absolute file path
-            
-            strncpy ( devicedir, sysdir, sizeof ( devicedir ) );
-            strncat ( devicedir, namelist[i]->d_name, sizeof ( devicedir ) - strlen ( devicedir ) - 1 );
-            
-            // Open the device
-            
-            int fd = open ( devicedir, O_RDWR | O_NOCTTY | O_NONBLOCK );
-            if ( fd < 0 )
-                continue;
-
-            // Attempt to get get modem line state.  If we success, it's a real serial port.
-            
-            int bits = 0;
-            if ( ioctl ( fd, TIOCMGET, &bits ) >= 0 )
-            {
-                names.push_back ( string ( namelist[i]->d_name ) );
-                paths.push_back ( devicedir );
-                nPorts++;
-            }
-            
-            close ( fd );
-        }
-        
-        free ( namelist[i] );
+        char buf[256] = { 0 };
+        if ( fgets ( buf, sizeof ( buf ), file ) )
+            line = buf;
+        fclose ( file );
     }
     
-    free ( namelist );
-    return ( nPorts );
+    return trim ( line );
+}
+
+// Finds available serial ports from sysfs (/sys/class/tty), without opening any of them, as pyserial does.
+// Only kinds of tty device that can be serial ports are considered, and only those backed by hardware:
+// ttyS devices whose device subsystem is "platform" are placeholders the kernel creates whether or not a port exists.
+// (names): vector of strings which will recieve the device names of the serial ports (like "ttyUSB0").
+// (paths): vector of strings which will recieve the paths to the serial port device "files" (like "/dev/ttyUSB0").
+// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller"),
+// without leading or trailing whitespace, or empty strings for other ports (like "ttyS0").
+// Each port's name, path, and description are at the same index. Ports are sorted by device name.
+// Ports the user lacks permission to open are still listed. The function returns the number of serial ports found.
+
+int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions )
+{
+    static const char *prefixes[] = { "ttyS", "ttyUSB", "ttyACM", "ttyAMA", "ttyXRUSB", "rfcomm" };
+    const string sysdir = "/sys/class/tty/";
+    
+    // Collect names of tty devices with real serial hardware behind them.
+    
+    vector<string> devices;
+    DIR *dir = opendir ( sysdir.c_str() );
+    if ( dir == NULL )
+        return ( 0 );
+    
+    struct dirent *entry = NULL;
+    while ( ( entry = readdir ( dir ) ) != NULL )
+    {
+        string device = entry->d_name;
+        bool candidate = false;
+        for ( const char *prefix : prefixes )
+            if ( device.compare ( 0, strlen ( prefix ), prefix ) == 0 )
+                candidate = true;
+        if ( ! candidate )
+            continue;
+        
+        string subsystem = resolvedPath ( sysdir + device + "/device/subsystem" );
+        subsystem = subsystem.substr ( subsystem.find_last_of ( '/' ) + 1 );
+        if ( subsystem.empty() || subsystem == "platform" )
+            continue;
+        
+        devices.push_back ( device );
+    }
+    
+    closedir ( dir );
+    std::sort ( devices.begin(), devices.end() );
+    
+    // For USB serial adapters, find the USB device's product name: the device link points to the USB interface
+    // for ACM devices (subsystem "usb"), or to a child of it for usb-serial drivers (subsystem "usb-serial").
+    
+    for ( const string &device : devices )
+    {
+        string devicePath = resolvedPath ( sysdir + device + "/device" );
+        string subsystem = resolvedPath ( devicePath + "/subsystem" );
+        subsystem = subsystem.substr ( subsystem.find_last_of ( '/' ) + 1 );
+        
+        string interfacePath;
+        if ( subsystem == "usb-serial" )
+            interfacePath = parentPath ( devicePath );
+        else if ( subsystem == "usb" )
+            interfacePath = devicePath;
+        
+        names.push_back ( device );
+        paths.push_back ( "/dev/" + device );
+        descriptions.push_back ( interfacePath.empty() ? string() : firstLine ( parentPath ( interfacePath ) + "/product" ) );
+    }
+    
+    return ( (int) devices.size() );
 }
 
 #endif // TARGET_OS_OSX
