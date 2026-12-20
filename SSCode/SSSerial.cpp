@@ -51,7 +51,8 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths )
 	return nNumPorts;
 }
 
-// SSSerial::openPort() opens a serial port with the specified path.
+// SSSerial::openPort() opens a serial port with the specified path, in raw mode with no flow control,
+// at 9600 baud, no parity, 8 data bits, 1 stop bit, with a one-second read timeout.
 // Returns true if successful or false on failure.
 // Fails if this object's port is already open; close it first, or use another SSSerial object.
 
@@ -85,7 +86,59 @@ bool SSSerial::openPort ( const string &path )
 		return false;
 	}
 
-    _port = hCom;
+	// Put the port into a known raw state, like the POSIX version does, since Windows keeps
+	// whatever settings the driver (or the last program to use the port) left behind:
+	// binary mode, no hardware or software flow control, DTR and RTS asserted, no error aborts.
+
+	DCB dcb = { 0 };
+	dcb.DCBlength = sizeof ( dcb );
+	if ( GetCommState ( hCom, &dcb ) == FALSE )
+	{
+		CloseHandle ( hCom );
+		return false;
+	}
+
+	dcb.fBinary = TRUE;
+	dcb.fOutxCtsFlow = FALSE;
+	dcb.fOutxDsrFlow = FALSE;
+	dcb.fDtrControl = DTR_CONTROL_ENABLE;
+	dcb.fDsrSensitivity = FALSE;
+	dcb.fTXContinueOnXoff = TRUE;
+	dcb.fOutX = FALSE;
+	dcb.fInX = FALSE;
+	dcb.fErrorChar = FALSE;
+	dcb.fNull = FALSE;
+	dcb.fRtsControl = RTS_CONTROL_ENABLE;
+	dcb.fAbortOnError = FALSE;
+
+	if ( SetCommState ( hCom, &dcb ) == FALSE )
+	{
+		CloseHandle ( hCom );
+		return false;
+	}
+
+	// Reads return immediately with any bytes already received, or wait up to one second
+	// for the first byte; this matches the POSIX version's VMIN = 0, VTIME = 10 settings.
+
+	COMMTIMEOUTS timeouts = { 0 };
+	timeouts.ReadIntervalTimeout = MAXDWORD;
+	timeouts.ReadTotalTimeoutMultiplier = MAXDWORD;
+	timeouts.ReadTotalTimeoutConstant = 1000;	// milliseconds
+	if ( SetCommTimeouts ( hCom, &timeouts ) == FALSE )
+	{
+		CloseHandle ( hCom );
+		return false;
+	}
+
+	// Default to 9600 baud, no parity, 8 data bits, 1 stop bit, like the POSIX version.
+
+	_port = hCom;
+	if ( ! setPortConfig ( k9600Baud, kNoParity, k8DataBits, k1StopBits ) )
+	{
+		closePort();
+		return false;
+	}
+
 	return true;
 }
 
@@ -146,6 +199,10 @@ bool SSSerial::setPortConfig ( int iBaudRate, int iParity, int iDataBits, float 
 
 	dcb.BaudRate = iBaudRate;
 
+	// Enable parity checking only when a parity bit is in use.
+
+	dcb.fParity = iParity == kNoParity ? FALSE : TRUE;
+
 	if ( iParity == kEvenParity )
 		dcb.Parity = EVENPARITY;
 	else if ( iParity == kOddParity )
@@ -174,7 +231,7 @@ bool SSSerial::getPortConfig ( int &iBaudRate, int &iParity, int &iDataBits, flo
 {
 	DCB	dcb;
 
-    if ( GetCommState ( _port, &dcb ) < 0 )
+    if ( GetCommState ( _port, &dcb ) == FALSE )
     	return false;
 
 	iBaudRate = dcb.BaudRate;
