@@ -119,6 +119,7 @@ protected:
     double      _logStart;      // log file start time, seconds
     
     virtual Error connect ( const string &path, uint16_t port, int baud, int party, int data, float stop, bool udp = false );
+    Error connectError ( Error err ) { disconnect(); return err; }    // closes serial port or socket after failed connection attempt
     Error serialCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     Error socketCommand ( const char *input, int inlen, char *output, int outlen, char term, int timeout_ms );
     static SSAngle angularRate ( int rate );  // converts integer slew rate identifier to angular rate in radians/second.

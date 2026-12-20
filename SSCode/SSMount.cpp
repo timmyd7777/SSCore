@@ -1295,7 +1295,7 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
     }
 
     if ( err != kSuccess )
-        return err;
+        return connectError ( err );
     
     // SynScan firmware version strings are three hex digits corresponding to decimals.
     // For example hex 042507 corresponds to 04.37.07.
@@ -1705,7 +1705,7 @@ SSMount::Error SSMeadeMount::connect ( const string &path, uint16_t port )
     
     err = command ( ":GVN#", _version, 32, '#' );
     if ( err )
-        return err;
+        return connectError ( err );
     
     if ( _version.back() == '#' )
         _version.pop_back();
@@ -1715,7 +1715,7 @@ SSMount::Error SSMeadeMount::connect ( const string &path, uint16_t port )
     string output;
     err = command ( ":GD#", output, 11, '#' );
     if ( err )
-        return err;
+        return connectError ( err );
     
     // If output string length indicates low-precision format, toggle to high precision.
     
@@ -1723,7 +1723,7 @@ SSMount::Error SSMeadeMount::connect ( const string &path, uint16_t port )
     {
         err = command ( ":U#", 0, nullptr, 0, 0 );
         if ( err )
-            return err;
+            return connectError ( err );
     }
     
     return kSuccess;
@@ -2271,10 +2271,10 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
     {
         err = motorCommand ( axis, 'e', "", data );
         if ( err != kSuccess )
-            return err;
+            return connectError ( err );
         int tmpMCVersion = 0;
         if ( sscanf ( data.c_str(), "%x", &tmpMCVersion ) < 1 )
-            return kInvalidOutput;
+            return connectError ( kInvalidOutput );
         _mcVersion[axis] = ( ( tmpMCVersion & 0xFF ) << 16 ) | ( ( tmpMCVersion & 0xFF00 ) ) | ( ( tmpMCVersion & 0xFF0000) >> 16 );
         _version += data;
     }
@@ -2285,9 +2285,9 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
     {
         err = motorCommand ( axis, 'a', "", data );
         if ( err != kSuccess )
-            return err;
+            return connectError ( err );
         if ( sscanf ( data.c_str(), "%x", &_countsPerRev[axis] ) < 1 )
-            return kInvalidOutput;
+            return connectError ( kInvalidOutput );
     }
 
     // Inquire high speed ratio on both axes.
@@ -2296,9 +2296,9 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
     {
         err = motorCommand ( axis, 'g', "", data );
         if ( err != kSuccess )
-            return err;
+            return connectError ( err );
         if ( sscanf ( data.c_str(), "%x", &_highSpeedRatio[axis] ) < 1 )
-            return kInvalidOutput;
+            return connectError ( kInvalidOutput );
     }
 
     // Inquire stepper timer interrupt frequency on both axes.
@@ -2307,9 +2307,9 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
     {
         err = motorCommand ( axis, 'b', "", data );
         if ( err != kSuccess )
-            return err;
+            return connectError ( err );
         if ( sscanf ( data.c_str(), "%x", &_stepTimerFreq[axis] ) < 1 )
-            return kInvalidOutput;
+            return connectError ( kInvalidOutput );
     }
     
     // Finish initialization.
@@ -2318,7 +2318,7 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
     {
         err = motorCommand ( axis, 'F', "", data );
         if ( err != kSuccess )
-            return err;
+            return connectError ( err );
     }
 
     return kSuccess;
@@ -2877,6 +2877,13 @@ SSMount::Error SSCelestronAUXMount::connectHCPassThru ( const string &path )
         
         msleep ( 500 );
     }
+    else
+    {
+        // The version query failed after opening the port at 9600 baud. SSCelestronMount::connect()
+        // closes the port on failure, but make sure, since it can't be reopened at 115200 baud while open.
+
+        hc.disconnect();
+    }
     
     // Reopen port at 115200 baud for AUX communication through pass-through engine.
     // AUX bus uses 1.5 stop bits, but Windows only allows that with 5 data bits, and macOS
@@ -2930,10 +2937,7 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
             err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
         
         if ( err != kSuccess )
-        {
-            disconnect();
-            return err;
-        }
+            return connectError ( err );
 
         // Parse both 2- and 4-byte respobses to the version command.
         
@@ -2942,7 +2946,7 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
         else if ( len == 4 )
             _version += formstr ( "%d.%d.%d", data[0], data[1], 256 * (int) data[2] + data[3] );
         else
-            return kInvalidOutput;
+            return connectError ( kInvalidOutput );
         
         if ( axis == kAzmRAAxis )
             _version += ",";
