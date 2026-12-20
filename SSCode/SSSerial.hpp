@@ -79,7 +79,7 @@ public:
     SSSerial ( void ) { _port = kError; }
     virtual ~SSSerial ( void ) { closePort(); }
     
-    static int listPorts ( vector<string> &names, vector<string> &paths );
+    static int listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions );
     bool openPort ( const string &path );
     bool portOpen ( void ) const;
     bool closePort ( void );

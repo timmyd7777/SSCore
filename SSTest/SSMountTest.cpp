@@ -108,10 +108,12 @@ void TestMountModel ( void )
     cout << "RMS alignment error: " << radtodeg ( rms_err ) << " degrees\n\n";
 }
 
+// Tests the mount model, then interactively tests telescope mount control: lists serial ports,
+// then connects to a mount over a chosen serial port or network address and exercises its commands.
+
 int main ( int argc, const char * argv[] )
 {
     TestMountModel();
-    return 0;
     
     // Get current location from IP address - this tests SSHTTP API!
     
@@ -144,11 +146,12 @@ int main ( int argc, const char * argv[] )
 
     // Obtain list of serial ports, select one to use for testing
     
-    vector<string> serialPortNames, serialPortPaths;
-    int numPorts = SSSerial::listPorts ( serialPortNames, serialPortPaths );
+    vector<string> serialPortNames, serialPortPaths, serialPortDescriptions;
+    int numPorts = SSSerial::listPorts ( serialPortNames, serialPortPaths, serialPortDescriptions );
     cout << "Found " << numPorts << " serial ports." << endl;
     for ( int i = 0; i < numPorts; i++ )
-        cout << "Port " << i + 1 << ": " << serialPortNames[i] << " at " << serialPortPaths[i] << endl;
+        cout << "Port " << i + 1 << ": " << serialPortNames[i] << " at " << serialPortPaths[i]
+             << ( serialPortDescriptions[i].empty() ? "" : " (" + serialPortDescriptions[i] + ")" ) << endl;
     
     int testPort = 0;
     if ( numPorts > 0 )

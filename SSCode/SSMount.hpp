@@ -27,10 +27,12 @@
 
 enum SSMountType
 {
-    kAltAzimuthPushMount = 0,   // Dobsonians, manual alt-az forks
-    kAltAzimuthGotoMount = 1,   // Computer-driven alt-az mounts
-    kEquatorialPushMount = 2,   // Dobsonians on equatorial platforms
-    kEquatorialGotoMount = 3    // Computer-driven equatorial mounts
+    kAltAzimuthPushMount       = 0,   // Manually-driven alt-az fork mounts or Dobsonians
+    kAltAzimuthGotoMount       = 1,   // Computer-driven alt-az fork mounts
+    kEquatorialPushMount       = 2,   // Manually-driven equatorial forks or Dobsonians on equatorial platforms
+    kEquatorialGotoMount       = 3,    // Computer-driven equatorial fork/wedge mounts
+    kGermanEquatorialPushMount = 4,   // Manually-driven German equatorial mounts
+    kGermanEquatorialGotoMount = 5    // Computer-driven German equatorial mounts
 };
 
 // Mount controller protocol identifiers
@@ -146,8 +148,8 @@ public:
     bool connected ( void )  { return _connected; }
     bool aligned ( void )  { return _aligned; }
     bool tracking ( void )  { return _tracking; }
-    bool isEquatorial ( void ) { return _type == kEquatorialPushMount || _type == kEquatorialGotoMount; }
-    bool isGoTo ( void ) { return _type == kAltAzimuthGotoMount || _type == kEquatorialGotoMount; }
+    bool isEquatorial ( void ) { return _type == kEquatorialPushMount || _type == kEquatorialGotoMount || _type == kGermanEquatorialPushMount || _type == kGermanEquatorialGotoMount; }
+    bool isGoTo ( void ) { return _type == kAltAzimuthGotoMount || _type == kEquatorialGotoMount || _type == kGermanEquatorialGotoMount; }
     void fundamentalToMount ( SSAngle ra, SSAngle dec, SSAngle &lon, SSAngle &lat );
     void mountToFundamental ( SSAngle lon, SSAngle lat, SSAngle &ra, SSAngle &dec );
     void fundamentalToEncoders ( SSAngle ra, SSAngle dec, SSAngle &lon, SSAngle &lat );
