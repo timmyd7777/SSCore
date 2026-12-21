@@ -32,7 +32,7 @@ static int comPortNumber ( const string &port )
 // Vectors of port names (like "COM3"), DOS paths (like "\\.\COM3"), and driver descriptions
 // (like "Prolific USB-to-Serial Comm Port") are returned in (names), (paths), and (descriptions),
 // sorted by port number; each port's name, path, and description are at the same index.
-// Descriptions come from SetupAPI, without leading or trailing whitespace; COM ports it doesn't list (such as some virtual ports)
+// Descriptions come from SetupAPI; COM ports that SetupAPI doesn't list (such as some virtual ports)
 // are found with QueryDosDevice() and have empty descriptions. Returns the number of ports found.
 
 int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions )
@@ -106,8 +106,7 @@ int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<s
 
 // SSSerial::openPort() opens a serial port with the specified path, in raw mode with no flow control,
 // at 9600 baud, no parity, 8 data bits, 1 stop bit, with a one-second read timeout.
-// Returns true if successful or false on failure.
-// Fails if this object's port is already open; close it first, or use another SSSerial object.
+// Returns true if successful or false on failure. Fails if this port is already open.
 
 bool SSSerial::openPort ( const string &path )
 {
@@ -378,11 +377,10 @@ static string serialPortProperty ( io_object_t service, CFStringRef key, bool se
     return result;
 }
 
-// Finds all available serial ports using IOKit, without opening any of them. Based on Apple Developer sample code.
+// Finds all available serial ports using IOKit. Based on Apple Developer sample code.
 // (names): vector of strings which will recieve the device names of the serial ports (like "usbserial-1420").
 // (paths): vector of strings which will recieve the BSD paths to the serial port device "files" (like "/dev/cu.usbserial-1420").
-// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller"),
-// without leading or trailing whitespace, or empty strings for other ports (like "Bluetooth-Incoming-Port").
+// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller").
 // Each port's name, path, and description are at the same index. The function returns the number of serial ports actually found.
 
 int SSSerial::listPorts ( vector<string> &names, vector<string> &paths, vector<string> &descriptions )
@@ -480,13 +478,12 @@ static string firstLine ( const string &path )
     return trim ( line );
 }
 
-// Finds available serial ports from sysfs (/sys/class/tty), without opening any of them, as pyserial does.
+// Finds available serial ports from sysfs (/sys/class/tty).
 // Only kinds of tty device that can be serial ports are considered, and only those backed by hardware:
 // ttyS devices whose device subsystem is "platform" are placeholders the kernel creates whether or not a port exists.
 // (names): vector of strings which will recieve the device names of the serial ports (like "ttyUSB0").
 // (paths): vector of strings which will recieve the paths to the serial port device "files" (like "/dev/ttyUSB0").
-// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller"),
-// without leading or trailing whitespace, or empty strings for other ports (like "ttyS0").
+// (descriptions): vector of strings which will recieve the USB product names of USB serial adapters (like "USB-Serial Controller").
 // Each port's name, path, and description are at the same index. Ports are sorted by device name.
 // Ports the user lacks permission to open are still listed. The function returns the number of serial ports found.
 
