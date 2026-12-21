@@ -112,6 +112,7 @@ protected:
     bool        _tracking;      // true if mount is should track sidereal motion when not slewing.
     double      _trackTime;     // clocksec() time when sidereal tracking rates were last sent to motors, in seconds; zero to send at next read()
     string      _version;       // mount controller firmware version string, read from mount during connect()
+    string      _modelName;     // mount or controller model name, read from mount during connect(); empty if unknown
 
     mutex       _cmdMtx;        // for preventing resource contention with asynchronous command calls
     int         _retries;       // maximum number of command attempts before assuming failure
@@ -144,6 +145,7 @@ public:
     SSCoordinates &getCoordinates ( void ) { return _coords; }
     int getSlewRate ( SSSlewAxis axis ) { return _slewRate[axis]; }
     string getVersion ( void ) { return _version; }
+    string getModel ( void ) { return _modelName; }     // mount or controller model name (not the alignment model!); empty if unknown
     bool slewing ( void ) { return _slewing; }
     bool connected ( void )  { return _connected; }
     bool aligned ( void )  { return _aligned; }
@@ -422,6 +424,13 @@ public:
 
 typedef map<SSMountProtocol,string> SSMountProtocolMap;
 int SSGetMountProtocols ( SSMountProtocolMap &map );
+
+// Converts Celestron mount model code (returned by NexStar "m" command or AUX motor GET_MODEL command)
+// and Synta mount model code (returned by SynScan "m" command or low byte of motor controller ":e" reply)
+// to model name strings. Unrecognized codes return "Unknown model" followed by the numeric code.
+
+string SSCelestronModelName ( int code );
+string SSSyntaModelName ( int code );
 
 typedef SSMount *SSMountPtr;
 typedef SSMeadeMount *SSMeadeMountPtr;
