@@ -2390,22 +2390,24 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
 
     msleep ( 500 );
     
-    // Get motor board version on both axes. After byte-swapping, the high and middle bytes of
-    // _mcVersion are the firmware major and minor version; the low byte is the mount model code.
+    // Get motor board version. Both axes' motor controllers have the same version, so query the
+    // azimuth/RA axis, or the altitude/Dec axis if that fails. After byte-swapping, the high and middle
+    // bytes of the version are the firmware major and minor version; the low byte is the mount model code.
     
     string data;
-    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
-    {
-        err = motorCommand ( axis, 'e', "", data );
-        if ( err != kSuccess )
-            return connectError ( err );
-        int tmpMCVersion = 0;
-        if ( sscanf ( data.c_str(), "%x", &tmpMCVersion ) < 1 )
-            return connectError ( kInvalidOutput );
-        _mcVersion[axis] = ( ( tmpMCVersion & 0xFF ) << 16 ) | ( ( tmpMCVersion & 0xFF00 ) ) | ( ( tmpMCVersion & 0xFF0000) >> 16 );
-        _version += formstr ( axis == kAzmRAAxis ? "%d.%02d," : "%d.%02d", ( _mcVersion[axis] >> 16 ) & 0xFF, ( _mcVersion[axis] >> 8 ) & 0xFF );
-    }
+    err = motorCommand ( kAzmRAAxis, 'e', "", data );
+    if ( err != kSuccess )
+        err = motorCommand ( kAltDecAxis, 'e', "", data );
+    if ( err != kSuccess )
+        return connectError ( err );
     
+    int tmpMCVersion = 0;
+    if ( sscanf ( data.c_str(), "%x", &tmpMCVersion ) < 1 )
+        return connectError ( kInvalidOutput );
+    
+    _mcVersion[kAzmRAAxis] = ( ( tmpMCVersion & 0xFF ) << 16 ) | ( ( tmpMCVersion & 0xFF00 ) ) | ( ( tmpMCVersion & 0xFF0000) >> 16 );
+    _mcVersion[kAltDecAxis] = _mcVersion[kAzmRAAxis];
+    _version = formstr ( "%d.%02d", ( _mcVersion[kAzmRAAxis] >> 16 ) & 0xFF, ( _mcVersion[kAzmRAAxis] >> 8 ) & 0xFF );
     _modelName = SSSyntaModelName ( _mcVersion[kAzmRAAxis] & 0xFF );
 
     // Get counts per revolution on both axes.
@@ -3052,40 +3054,38 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
         msleep ( 500 );
     }
     
-    // Get motor board version on both axes
-    
-    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
-    {
-        uint8_t len = 0, data[256] = { 0 };
-        err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
-        
-        // The first exchange after opening the connection can be lost, over a serial port
-        // (see SSCelestronMount::connect()) or a Wi-Fi adapter, so try the first command once more.
-        
-        if ( err != kSuccess && axis == kAzmRAAxis )
-            err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
-        
-        if ( err != kSuccess )
-            return connectError ( err );
-
-        // Parse both 2- and 4-byte respobses to the version command.
-        
-        if ( len == 2 )
-            _version += formstr ( "%d.%d", data[0], data[1] );
-        else if ( len == 4 )
-            _version += formstr ( "%d.%d.%d", data[0], data[1], 256 * (int) data[2] + data[3] );
-        else
-            return connectError ( kInvalidOutput );
-        
-        if ( axis == kAzmRAAxis )
-            _version += ",";
-    }
-
-    // Get mount model code from azimuth/RA motor controller. Failure leaves the model name empty
-    // and is not a connection error.
+    // Get motor board version. Both axes' motor controllers have the same version and model,
+    // so query the azimuth/RA motor, or the altitude/Dec motor if that fails. The first exchange
+    // after opening the connection can be lost, over a serial port (see SSCelestronMount::connect())
+    // or a Wi-Fi adapter, so try the azimuth/RA motor twice.
     
     uint8_t len = 0, data[256] = { 0 };
-    if ( commandAUXDevice ( kMCGetModel, kAzimuthMC, 0, nullptr, len, data ) == kSuccess && len > 0 )
+    uint8_t motor = kAzimuthMC;
+    err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
+    if ( err != kSuccess )
+        err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
+    if ( err != kSuccess )
+    {
+        motor = kAltitudeMC;
+        err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
+    }
+    
+    if ( err != kSuccess )
+        return connectError ( err );
+
+    // Parse both 2- and 4-byte responses to the version command.
+    
+    if ( len == 2 )
+        _version = formstr ( "%d.%d", data[0], data[1] );
+    else if ( len == 4 )
+        _version = formstr ( "%d.%d.%d", data[0], data[1], 256 * (int) data[2] + data[3] );
+    else
+        return connectError ( kInvalidOutput );
+
+    // Get mount model code from the same motor controller. Failure leaves the model name empty
+    // and is not a connection error.
+    
+    if ( commandAUXDevice ( kMCGetModel, motor, 0, nullptr, len, data ) == kSuccess && len > 0 )
         _modelName = SSCelestronModelName ( data[0] );
 
     return kSuccess;
