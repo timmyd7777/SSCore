@@ -194,10 +194,11 @@ struct T3GenerateOptions
     float range_dec[2] = { -90.0, 90.0 };   // Range of J2000 declination (min,max) in degrees, -90 to +90.
 };
 
-// Sorts stars into a three-dimensional grid of cubes, for quickly finding stars near any position on the celestial sphere.
-// The sphere has a radius of 1, and the grid covers coordinates from -1 to +1 on the X, Y, and Z axes. Only cubes containing
-// stars use memory, so cubes can be small. The grid stores only star indices, not positions, so every search must be given
-// the same vector of stars that was used to build the grid. Used by both the plate solver and the database generator.
+// Sorts stars into a 3D cubic grid, for quickly finding stars near any position on the celestial sphere.
+// The sphere has a radius of 1, so the grid covers XYZ coordinates from -1 to +1. Only cubes containing
+// stars use memory, so cubes can be small. The grid stores only star indices, not positions, so search()
+// must get the same vector of stars that was used to build the grid.
+// Used by both the plate solver and the database generator.
 
 class T3StarCubeGrid
 {
