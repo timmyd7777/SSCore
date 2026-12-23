@@ -83,7 +83,7 @@ if ( db.generate ( stars, options ) )
     db.saveOptimized ( "Tetra3.t3db" );
 ```
 
-For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, `pattern_max_error` 0.002, and `pattern_stars_per_fov` 20. That makes 2.2 million patterns in a 76 MB file.
+For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, and `pattern_max_error` 0.002. That makes 2.2 million patterns in a 76 MB file.
 
 The original [Tetra algorithm](https://digitalcommons.usu.edu/cgi/viewcontent.cgi?article=3655&context=smallsat) was developed by Julian Brown et. al. at MIT. The [code repository](https://github.com/brownj4/Tetra) developed by the original authors contains a C version, but that does not compile or run correctly.
 

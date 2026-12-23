@@ -184,7 +184,7 @@ struct T3GenerateOptions
     float max_fov = 0.0;                    // Widest field of view the database should solve, in degrees; must be more than 0 and less than 180.
     float min_fov = 0.0;                    // Narrowest field of view the database should solve, in degrees; zero means same as max_fov.
     float multiscale_step = 1.5;            // Largest ratio between neighboring field scales; must be greater than 1.
-    int pattern_stars_per_fov = 10;         // Approximate number of stars used to make patterns in each field of view.
+    int pattern_stars_per_fov = 20;         // Approximate number of stars used to make patterns in each field of view.
     int verification_stars_per_fov = 30;    // Approximate number of stars used to verify solutions in each field of view.
     float star_max_magnitude = 7.0;         // Faintest visual magnitude of stars used in the database.
     float pattern_max_error = 0.005;        // Largest edge ratio difference allowed for a pattern match; also sets number of pattern bins.
@@ -256,7 +256,7 @@ public:
     float pattern_max_error = 0.0;      // Maximum difference allowed in pattern for a match. Default .005.
     float max_fov = 0.0;                // Maximum angle (in degrees) between stars in the same pattern.
     float min_fov = 0.0;                // Minimum FOV considered when the catalogue density is trimmed to size.
-    int pattern_stars_per_fov = 0;      // Number of stars used for pattern matching in each region of size 'max_fov'. Default 10.
+    int pattern_stars_per_fov = 0;      // Number of stars used for pattern matching in each region of size 'max_fov'. Default 20.
     int verification_stars_per_fov = 0; // Number of stars used for verification of the solution in each region of size 'max_fov'. Default 30.
     float star_max_magnitude = 0.0;     // Dimmest apparent magnitude of stars in database. Default 7.
     double epoch = 0.0;                 // Julian year of star positions, including proper motion; zero if unknown.

@@ -16,12 +16,12 @@
 //
 // Imported 9092 stars from ../../SSData/Stars/Brightest.csv
 // Generated Tetra3 database ./Tetra3.dat
-// Using Tetra3 database with 34424 patterns and 6183 stars
+// Using Tetra3 database with 37861 patterns and 6307 stars
 // Solved 66 sources in 0.134958 ms.
-// R.A.: 15 41 54.43
-// Dec.: +30 04 53.7
-// FoV:  23.8007 deg
-// Roll: 289.216 deg
+// R.A.: 15 41 55.11
+// Dec.: +30 04 59.1
+// FoV:  23.7964 deg
+// Roll: 289.213 deg
 //
 // The program returns zero if successful, or a nonzero value on failure.
 
