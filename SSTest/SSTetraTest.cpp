@@ -4,7 +4,8 @@
 //  Copyright © 2023 Southern Stars. All rights reserved.
 //
 // This program tests the Tetra3 plate solver and pattern database generator, by solving a list of
-// star positions from a test image. It takes two command-line arguments, like SSTest:
+// star positions from a test image, first with an estimated field of view, then with an unknown one.
+// It takes two command-line arguments, like SSTest:
 // 1) the path to the SSData directory
 // 2) the path to the output directory
 //
@@ -17,10 +18,15 @@
 // Imported 9092 stars from ../../SSData/Stars/Brightest.csv
 // Generated Tetra3 database ./Tetra3.dat
 // Using Tetra3 database with 37861 patterns and 6307 stars
-// Solved 66 sources in 0.134958 ms.
+// Solved 66 sources with estimated field of view in 0.130208 ms.
 // R.A.: 15 41 55.11
 // Dec.: +30 04 59.1
 // FoV:  23.7964 deg
+// Roll: 289.213 deg
+// Solved 66 sources with unknown field of view in 74.9693 ms.
+// R.A.: 15 41 55.11
+// Dec.: +30 04 59.1
+// FoV:  23.7963 deg
 // Roll: 289.213 deg
 //
 // The program returns zero if successful, or a nonzero value on failure.
@@ -148,6 +154,24 @@ static bool generateDatabase ( const string &csvPath, const string &dbPath, T3Da
     return true;
 }
 
+// Prints the solver's output (results) for the test image. The solver's field of view input
+// is described by (fov), and (solved) is the value the solver returned.
+
+static void printResults ( const string &fov, bool solved, const T3Results &results )
+{
+    if ( ! solved )
+    {
+        cout << "Failed to solve " << sources.size() << " sources with " << fov << " field of view!\n";
+        return;
+    }
+    
+    cout << "Solved " << sources.size() << " sources with " << fov << " field of view in " << results.t_solve << " ms.\n";
+    cout << "R.A.: " << SSHourMinSec ( results.ra / 15.0 ).toString() << endl;
+    cout << "Dec.: " << SSDegMinSec ( results.dec ).toString() << endl;
+    cout << "FoV:  " << results.fov << " deg\n";
+    cout << "Roll: " << results.roll << " deg\n";
+}
+
 int main ( int argc, const char *argv[] )
 {
     if ( argc < 3 )
@@ -180,21 +204,33 @@ int main ( int argc, const char *argv[] )
     opts.pattern_max_error = 0.0;
     opts.check_all_patterns = false;
     
-    // solve image
+    // Solve image with a good estimate of its field of view.
     
     Tetra3 t3;
     T3Results results;
-    if ( ! t3.solveFromSources ( db, sources, kImageWidth, kImageHeight, opts, results ) )
-    {
-        cout << "Failed to solve " << sources.size() << " sources in " << results.t_solve << " ms!\n";
+    bool solved = t3.solveFromSources ( db, sources, kImageWidth, kImageHeight, opts, results );
+    printResults ( "estimated", solved, results );
+    if ( ! solved )
         return -3;
-    }
     
-    cout << "Solved " << sources.size() << " sources in " << results.t_solve << " ms.\n";
-    cout << "R.A.: " << SSHourMinSec ( results.ra / 15.0 ).toString() << endl;
-    cout << "Dec.: " << SSDegMinSec ( results.dec ).toString() << endl;
-    cout << "FoV:  " << results.fov << " deg\n";
-    cout << "Roll: " << results.roll << " deg\n";
+    // Solve image again with an unknown field of view, using the method which tries every loaded database.
+    // Both solutions must have nearly the same center.
+    
+    opts.fov_estimate = 0.0;
+    opts.fov_max_error = 0.0;
+    
+    T3Results results2;
+    solved = t3.loadOptimizedDatabase ( dbPath ) && t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results2 );
+    printResults ( "unknown", solved, results2 );
+    if ( ! solved )
+        return -4;
+    
+    double error = radtodeg ( SSAngularSeparation ( degtorad ( results.ra ), degtorad ( results.dec ), degtorad ( results2.ra ), degtorad ( results2.dec ) ) );
+    if ( error > 0.1 )
+    {
+        cout << "Solutions differ by " << error << " deg!\n";
+        return -5;
+    }
 
     return 0;
 }
