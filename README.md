@@ -64,27 +64,6 @@ You can build a version of SSCore without any dependency on VSOP2013 or ELPMPP02
 
 This work is a C++ implementation of the [ESA Tetra3](https://github.com/esa/tetra3) lost-in-space algorithm, derived from the original python. This translation includes the solver and a pattern database generator. The source centroids extractor in the original python is not yet ported to C++. Performance-wise, this C++ implementation is roughly 6-10x faster than the original python code, running on the same hardware.
 
-`T3Database::generate()` makes a pattern database from a vector of `SSStar`; then `saveOptimized()` saves it in our native format. It selects stars as ESA's python does, but makes only a few patterns from the brightest stars in each of many overlapping circles on the sky, instead of every combination of neighboring stars. This makes much smaller databases. For example:
-
-```
-SSObjectVec objects;
-SSImportObjectsFromCSV ( "SSData/Stars/Brightest.csv", objects );
-vector<SSStar> stars;
-for ( size_t i = 0; i < objects.size(); i++ )
-    if ( SSGetStarPtr ( objects[i] ) )
-        stars.push_back ( *SSGetStarPtr ( objects[i] ) );
-
-T3GenerateOptions options;    // see Tetra3.hpp for all options
-options.max_fov = 90.0;       // degrees
-options.min_fov = 10.0;       // degrees
-
-T3Database db;
-if ( db.generate ( stars, options ) )
-    db.saveOptimized ( "Tetra3.t3db" );
-```
-
-For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, and `pattern_max_error` 0.002. That makes 2.2 million patterns in a 76 MB file.
-
 The original [Tetra algorithm](https://digitalcommons.usu.edu/cgi/viewcontent.cgi?article=3655&context=smallsat) was developed by Julian Brown et. al. at MIT. The [code repository](https://github.com/brownj4/Tetra) developed by the original authors contains a C version, but that does not compile or run correctly.
 
 Instead, I used Gustav Pettersson's [python3 version](https://github.com/esa/tetra3) as a starting point. It can create much larger databases, and Gustav provides excellent support.
@@ -93,7 +72,9 @@ The matrix singular value decomposition implementation came from [svdfit.c](http
 
 The C++ implementation of the binomial cumulative distribution function at the top of `Tetra3.cpp` may have been written by [ChatGPT](https://chat.openai.com).
 
-The **SSCode/Tetra3** directory contains the python code (`tetra3.py`) from which this C++ implementation was derived. The latest official `tetra3.py` has diverged from this since I began the C++ implementation, and I modified the python to read Southern Stars CSV-formatted star catalogs (as present in the **SSData** folder). The C++ code cannot read pattern databases made by `tetra3.py`; use `T3Database::generate()` instead. 
+The **SSCode/Tetra3** directory contains the python code (`tetra3.py`) from which this C++ implementation was derived. The latest official `tetra3.py` has diverged from this since I began the C++ implementation, and I modified the python to read Southern Stars CSV-formatted star catalogs (as present in the **SSData** folder).
+
+The C++ code cannot read pattern databases made by `tetra3.py`. Instead, use `T3Database::generate()` to make a pattern database from a vector of `SSStar`, then call `saveOptimized()` to save it in our native format. This selects pattern database stars the same way Gustav's original python does, but makes only a few patterns from the brightest stars in each of many overlapping circles on the sky (instead of every combination of neighboring stars). This makes much smaller databases.
 
 **Coding Style Standards**
 
