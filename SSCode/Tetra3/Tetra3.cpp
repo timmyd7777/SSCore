@@ -505,6 +505,114 @@ void T3Database::combineDatabase ( const T3Database &other )
     npatterns = patterns.size();
 }
 
+// Creates an empty grid of cubes with the given width (cube_size), in units of the sphere's radius.
+// Searches are fastest when cubes are about as wide as the search. Cube numbers must fit in 21 bits,
+// so cubes can't be smaller than 0.00001.
+
+T3StarCubeGrid::T3StarCubeGrid ( double cube_size )
+{
+    _cube_size = std::max ( cube_size, 1.0e-5 );
+}
+
+// Returns the cube number along one axis which contains the coordinate (x).
+// Limits (x) to the range -1 to +1, because cubes outside the sphere are always empty.
+
+int64_t T3StarCubeGrid::cubeNumber ( double x ) const
+{
+    return floor ( ( clamp ( x, -1.0, 1.0 ) + 1.0 ) / _cube_size );
+}
+
+// Combines cube numbers along the three axes (i,j,k) into a single cube ID.
+
+uint64_t T3StarCubeGrid::cubeID ( int64_t i, int64_t j, int64_t k )
+{
+    return ( (uint64_t) i << 42 ) | ( (uint64_t) j << 21 ) | (uint64_t) k;
+}
+
+// Returns the box of cubes which encloses everything within the straight-line distance (chord) of (center).
+
+T3StarCubeGrid::Box T3StarCubeGrid::getBox ( const SSVector &center, double chord ) const
+{
+    return { { cubeNumber ( center.x - chord ), cubeNumber ( center.y - chord ), cubeNumber ( center.z - chord ) },
+             { cubeNumber ( center.x + chord ), cubeNumber ( center.y + chord ), cubeNumber ( center.z + chord ) } };
+}
+
+// Returns true if the grid contains no stars, or false if it contains any.
+
+bool T3StarCubeGrid::empty ( void ) const
+{
+    return _first.empty();
+}
+
+// Returns the number of cubes which contain stars.
+
+size_t T3StarCubeGrid::numCubes ( void ) const
+{
+    return _first.size();
+}
+
+// Returns the number of cubes which must be examined to find all stars
+// within the straight-line distance (chord) of the unit vector (center).
+
+double T3StarCubeGrid::numSearchCubes ( const SSVector &center, double chord ) const
+{
+    Box box = getBox ( center, chord );
+    double n = 1.0;
+    for ( int i = 0; i < 3; i++ )
+        n *= box.max[i] - box.min[i] + 1;
+    return n;
+}
+
+// Adds the star at (index) in the vector of all stars (stars). Each star must be added only once.
+
+void T3StarCubeGrid::add ( const std::vector<T3Star> &stars, uint32_t index )
+{
+    if ( index >= _next.size() )
+        _next.resize ( stars.size(), kNone );
+
+    const float *xyz = stars[index].xyz;
+    auto result = _first.insert ( { cubeID ( cubeNumber ( xyz[0] ), cubeNumber ( xyz[1] ), cubeNumber ( xyz[2] ) ), index } );
+    if ( ! result.second )
+    {
+        _next[index] = result.first->second;
+        result.first->second = index;
+    }
+}
+
+// Finds stars in the grid closer to the unit vector (center) than the straight-line distance (chord).
+// The vector of all stars (stars) must be the one used to build the grid.
+// Appends star indices to (found) in no particular order. If (found) is null, stops at the first star.
+// Returns true if there are any such stars, or false if none.
+
+bool T3StarCubeGrid::search ( const std::vector<T3Star> &stars, const SSVector &center, double chord, std::vector<uint32_t> *found ) const
+{
+    bool any = false;
+    Box box = getBox ( center, chord );
+    for ( int64_t i = box.min[0]; i <= box.max[0]; i++ )
+        for ( int64_t j = box.min[1]; j <= box.max[1]; j++ )
+            for ( int64_t k = box.min[2]; k <= box.max[2]; k++ )
+            {
+                auto cube = _first.find ( cubeID ( i, j, k ) );
+                if ( cube == _first.end() )
+                    continue;
+
+                for ( uint32_t index = cube->second; index != kNone; index = _next[index] )
+                {
+                    const float *xyz = stars[index].xyz;
+                    double dx = xyz[0] - center.x, dy = xyz[1] - center.y, dz = xyz[2] - center.z;
+                    if ( dx * dx + dy * dy + dz * dz >= chord * chord )
+                        continue;
+
+                    any = true;
+                    if ( found == nullptr )
+                        return true;
+                    found->push_back ( index );
+                }
+            }
+
+    return any;
+}
+
 // Returns the straight-line distance between two points on the unit sphere
 // which are separated by (angle) in radians, from zero to pi.
 
