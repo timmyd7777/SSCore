@@ -896,25 +896,34 @@ void T3Database::optimize ( void )
     }
 }
 
+// Native Tetra3 database files start with a 4-byte tag, then a 4-byte format version number: 0x00MMmmff,
+// where MM = major, mm = minor, ff = fix. All numbers in the file are little-endian (Intel/ARM byte order).
+// Increase the major version when older code can't read the new format; we only read files with the same major version.
+// Increase the minor version for changes which older code can safely ignore, like new data at the end of the file.
+
+static const char *tetra3_db_tag = "T3DB";              // exactly 4 characters!
+static const uint32_t tetra3_db_version = 0x00020000;   // version 2.0.0
+
 // Reads optimized version of Tetra3 database from binary data file at path (filename).
 // Returns true if successful or false on failure.
-
-static const char *tetra3_db_tag = "Tetra3D2";  // no more than 8 characters! Change this whenever the file format changes.
 
 bool T3Database::loadOptimized ( const std::string &filename )
 {
     // Open file; return error code on failure.
     
-    uint32_t nstars = 0, npatindex = 0, npatterns = 0;
+    uint32_t version = 0, nstars = 0, npatindex = 0, npatterns = 0;
     bool success = false;
     FILE *fp = fopen ( filename.c_str(), "rb" );
     if ( fp == NULL )
         return false;
     
-    // Read and validate file format tag
+    // Read and validate file tag and major version number
     
-    char tag[8] = { 0 };
-    if ( fread ( &tag, 8, 1, fp ) != 1 || strncmp ( tag, tetra3_db_tag, 8 ) != 0 )
+    char tag[4] = { 0 };
+    if ( fread ( tag, sizeof ( tag ), 1, fp ) != 1 || memcmp ( tag, tetra3_db_tag, sizeof ( tag ) ) != 0 )
+        goto end;
+    
+    if ( fread ( &version, sizeof ( version ), 1, fp ) != 1 || version >> 16 != tetra3_db_version >> 16 )
         goto end;
     
     // Read metadata
@@ -1000,9 +1009,9 @@ bool T3Database::saveOptimized ( const std::string &filename )
     if ( fp == NULL )
         return false;
     
-    // Write file format tag
+    // Write file tag and format version number
     
-    if ( fwrite ( tetra3_db_tag, 8, 1, fp ) != 1 ) {
+    if ( fwrite ( tetra3_db_tag, 4, 1, fp ) != 1 || fwrite ( &tetra3_db_version, sizeof ( tetra3_db_version ), 1, fp ) != 1 ) {
         fclose ( fp );
         return false;
     }
