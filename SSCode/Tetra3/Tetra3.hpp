@@ -232,37 +232,7 @@ public:
     bool search ( const std::vector<T3Star> &stars, const SSVector &center, double chord, std::vector<uint32_t> *found ) const;
 };
 
-// Owns the open pattern file of an on-demand T3Database, and closes it on destruction.
-// Can be moved but not copied, so that exactly one owner ever closes the file.
-// Converts to and from FILE *, so it can be passed to the C standard library file functions.
-
-struct T3File
-{
-    FILE *fp = NULL;    // open file, or NULL if none
-
-    T3File ( void ) { }
-    ~T3File ( void ) { if ( fp ) fclose ( fp ); }
-
-    T3File ( const T3File &other ) = delete;
-    T3File &operator = ( const T3File &other ) = delete;
-
-    // Moving takes over the file from (other), and leaves its file pointer NULL.
-    // Move assignment closes any file this object held before.
-
-    T3File ( T3File &&other ) noexcept { std::swap ( fp, other.fp ); }
-    T3File &operator = ( T3File &&other ) noexcept { T3File temp ( std::move ( other ) ); std::swap ( fp, temp.fp ); return *this; }
-
-    // Takes ownership of file (f), which may be NULL. Does not close any file already held;
-    // the caller must do that first.
-
-    T3File &operator = ( FILE *f ) { fp = f; return *this; }
-    operator FILE * ( void ) const { return fp; }
-};
-
 // Contains a Tetra3 database of patterns and stars, and associated metadata.
-// Can be moved but not copied, because it may own an open pattern file.
-// Patterns can be loaded into RAM (faster), or read on-demand from file (slower).
-// Currently multi-threaded execution only works when the database is loaded into RAM!
 
 struct T3Database
 {
@@ -270,14 +240,10 @@ private:
     static constexpr unsigned int _MAGIC_RAND = 2654435761;
     static constexpr unsigned int _PATTERN_MULT = 2;
     
-    T3File fp;                          // pattern file, NULL if patterns are loaded into RAM.
     std::vector<T3Star> stars;          // vector of stars
     T3StarCubeGrid starCubes;           // index to stars by position, for fast searches; empty unless makeStarCubeIndex() was called.
-    std::vector<T3Pattern> patterns;    // vector of patterns loaded into RAM, empty if fp is valid.
+    std::vector<T3Pattern> patterns;    // vector of patterns
     std::vector<uint32_t> patindex;     // 1-based index to valid patterns in patvec; zeros indicate empty patterns
-    size_t pattern_offset = 0;          // offset to first pattern in pattern file, in bytes from start of file
-    uint32_t npatterns = 0;             // number of patterns in database
-    uint32_t nstars = 0;                // number of stars in database
     bool loaded = false;                // true when database has been completely and successfully loaded.
     
 public:
@@ -298,16 +264,12 @@ public:
     float range_dec[2] = { 0.0 };       // only stars within the give declination range (min_dec, max_dec) in degrees (-90 to 90)will be kept in the database.
 
     T3Database ( void ) { };
-    T3Database ( const T3Database &other ) = delete;
-    T3Database &operator = ( const T3Database &other ) = delete;
-    T3Database ( T3Database &&other ) noexcept = default;
-    T3Database &operator = ( T3Database &&other ) noexcept = default;
     
     void newPatterns ( size_t max_patterns );
     void addPattern ( const T3Pattern &p );
     void addStar ( const T3Star &s ) { stars.push_back ( s ); starCubes = T3StarCubeGrid(); }
     
-    size_t numPatterns ( void );
+    size_t numPatterns ( void ) { return patterns.size(); }
     size_t numStars ( void ) { return stars.size(); }
     
     T3Pattern getPattern ( size_t i );
@@ -318,7 +280,7 @@ public:
 
     bool loadFromNumPy ( const std::string &path );
     void optimize ( void );
-    bool loadOptimized ( const std::string &path, bool loadPatterns = false );
+    bool loadOptimized ( const std::string &path );
     bool saveOptimized ( const std::string &path );
     bool isLoaded ( void ) { return loaded; }
     void combineDatabase ( const T3Database &other );
@@ -349,7 +311,7 @@ public:
     Tetra3 ( void ) { };
     
     bool loadDatabase ( const std::string &path ) { dbs.push_back ( T3Database() ); return dbs.back().loadFromNumPy( path ); }
-    bool loadOptimizedDatabase ( const std::string &path, bool loadPatterns = false ) { dbs.push_back ( T3Database() ); return dbs.back().loadOptimized ( path, loadPatterns ); }
+    bool loadOptimizedDatabase ( const std::string &path ) { dbs.push_back ( T3Database() ); return dbs.back().loadOptimized ( path ); }
     int numDatabases ( void ) { return dbs.size(); }
     T3Database &getDatabase ( int i ) { return dbs[i]; }
     

@@ -248,30 +248,12 @@ void T3Database::addPattern ( const T3Pattern &pat )
     insertAtIndex ( p, hash_index );
 }
 
-size_t T3Database::numPatterns ( void )
-{
-    if ( fp == NULL )
-        return patterns.size();
-    else
-        return npatterns;
-}
+// Returns the pattern at the specified slot (i) in the pattern index, or an empty pattern if the slot is empty.
 
 T3Pattern T3Database::getPattern ( size_t i )
 {
     i = patindex[i];
-    if ( i == 0 )
-        return T3Pattern();
-    i--;
-    
-    if ( fp == NULL )
-        return patterns[i];
-    
-    T3Pattern pattern;
-    if ( fseek ( fp, pattern_offset + sizeof ( T3Pattern ) * i, SEEK_SET ) == 0
-      && fread ( &pattern, sizeof ( pattern ), 1, fp ) == 1 )
-        return pattern;
-    else
-        return T3Pattern();
+    return i == 0 ? T3Pattern() : patterns[i - 1];
 }
 
 // Inserts to pattern table with quadratic probing.
@@ -499,10 +481,6 @@ void T3Database::combineDatabase ( const T3Database &other )
             pat.stars[s] += ssize;
         addPattern ( pat );
     }
-    
-    // update star and pattern counts
-    nstars = stars.size();
-    npatterns = patterns.size();
 }
 
 // Creates an empty grid of cubes with the given width (cube_size), in units of the sphere's radius.
@@ -816,7 +794,7 @@ static void addScalePatterns ( const std::vector<T3Star> &stars, const std::vect
 
 bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3GenerateOptions &options )
 {
-    // Clear this database and close any open pattern file.
+    // Clear this database.
     
     *this = T3Database();
     if ( ! validOptions ( options ) )
@@ -891,8 +869,6 @@ bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3Generate
         addPattern ( p );
     }
 
-    nstars = stars.size();
-    npatterns = patterns.size();
     loaded = true;
     return true;
 }
@@ -918,17 +894,18 @@ void T3Database::optimize ( void )
     }
 }
 
-// Reads optimized version of Tetra3 database from binary data file.
+// Reads optimized version of Tetra3 database from binary data file at path (filename).
+// Returns true if successful or false on failure.
 
 static const char *tetra3_db_tag = "Tetra3DB";  // no more than 8 characters!
 
-bool T3Database::loadOptimized ( const std::string &filename, bool loadPatterns )
+bool T3Database::loadOptimized ( const std::string &filename )
 {
     // Open file; return error code on failure.
     
-    uint32_t npatindex = 0;
+    uint32_t nstars = 0, npatindex = 0, npatterns = 0;
     bool success = false;
-    fp = fopen ( filename.c_str(), "rb" );
+    FILE *fp = fopen ( filename.c_str(), "rb" );
     if ( fp == NULL )
         return false;
     
@@ -986,38 +963,17 @@ bool T3Database::loadOptimized ( const std::string &filename, bool loadPatterns 
     if ( fread ( &patindex[0], sizeof ( patindex[0] ), npatindex, fp ) != npatindex )
         goto end;
     
-    // if loading patterns into RAM, allocate storage, read patterns, close file.
+    // Allocate storage for patterns, read patterns.
 
-    if ( loadPatterns )
-    {
-        patterns = std::vector<T3Pattern> ( npatterns );
-        size_t n = fread ( &patterns[0], sizeof ( patterns[0] ), npatterns, fp );
-        if ( n != npatterns )
-            goto end;
-        
-        fclose ( fp );
-        fp = NULL;
-    }
-    else
-    {
-        // save offset to first pattern, but don't read patterns into RAM.
-        // leave file open so we can read patterns later; destructor will close it.
-
-        pattern_offset = ftell ( fp );
-    }
+    patterns = std::vector<T3Pattern> ( npatterns );
+    if ( fread ( &patterns[0], sizeof ( patterns[0] ), npatterns, fp ) != npatterns )
+        goto end;
     
     success = true;
     
 end:
     
-    // close file if we failed to read it properly.
-    
-    if ( ! success )
-    {
-        fclose ( fp );
-        fp = NULL;
-    }
-    
+    fclose ( fp );
     loaded = success;
     return success;
 }
@@ -1042,8 +998,8 @@ bool T3Database::saveOptimized ( const std::string &filename )
 
     // Write metadata
     
-    nstars = stars.size();
-    npatterns = patterns.size();
+    uint32_t nstars = stars.size();
+    uint32_t npatterns = patterns.size();
     uint32_t npatindex = patindex.size();
 
     if ( fwrite ( &nstars, sizeof ( nstars ), 1, fp ) != 1 )

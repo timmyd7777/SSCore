@@ -127,22 +127,22 @@ static bool checkResults ( const string &name, bool solved, const T3Results &res
     return passed;
 }
 
-// Loads two native databases on demand from file (path), then solves the test image using solver options (opts)
-// with the first one. Loading the second must not close the first one's pattern file.
+// Loads two native databases from file (path), then solves the test image using solver options (opts)
+// with the first one. Loading the second must not affect the first.
 // Returns true if successful or false on failure.
 
-static bool testOnDemandDatabases ( const string &path, const T3Options &opts )
+static bool testTwoDatabases ( const string &path, const T3Options &opts )
 {
     Tetra3 t3;
     if ( ! t3.loadOptimizedDatabase ( path ) || ! t3.loadOptimizedDatabase ( path ) )
     {
-        cout << "FAIL: can't load native database on demand from " << path << endl;
+        cout << "FAIL: can't load native database from " << path << endl;
         return false;
     }
 
     T3Results results;
     bool solved = t3.solveFromSources ( t3.getDatabase ( 0 ), sources, kImageWidth, kImageHeight, opts, results );
-    return checkResults ( "first of two databases loaded on demand", solved, results );
+    return checkResults ( "first of two native databases", solved, results );
 }
 
 // Solves the test image with solver options (opts), but with an unknown field of view,
@@ -167,8 +167,8 @@ static bool report ( const string &name, bool passed )
 }
 
 // Generates a wide-field database from catalog stars (stars) for fields 10 to 90 degrees wide, saves it to a temporary
-// file (path), then reloads it both in RAM and on demand, and solves the test image using solver options (opts).
-// The generator must also replace the previous contents of a database, including an open pattern file.
+// file (path), then reloads it, and solves the test image using solver options (opts).
+// The generator must also replace the previous contents of a database.
 // Returns true if successful or false on failure.
 
 static bool testGenerator ( const vector<SSStar> &stars, const string &path, const T3Options &opts )
@@ -184,26 +184,22 @@ static bool testGenerator ( const vector<SSStar> &stars, const string &path, con
     size_t npatterns = db.numPatterns(), nstars = db.numStars();
     cout << "Generated " << npatterns << " patterns and " << nstars << " stars\n";
 
-    bool passed = true;
-    for ( bool loadPatterns : { true, false } )
-    {
-        Tetra3 t3;
-        T3Results results;
-        bool solved = t3.loadOptimizedDatabase ( path, loadPatterns ) && t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results );
-        passed = checkResults ( loadPatterns ? "generated database in RAM" : "generated database on demand", solved, results ) && passed;
-        
-        // Generate again into the loaded database. This must give the same result.
-        
-        T3Database &reused = t3.getDatabase ( 0 );
-        bool same = reused.generate ( stars, gopts ) && reused.numPatterns() == npatterns && reused.numStars() == nstars;
-        passed = report ( "generate again into loaded database", same ) && passed;
-        
-        // Failing to generate must leave the database empty.
-        
-        T3GenerateOptions badopts;
-        bool empty = ! reused.generate ( stars, badopts ) && reused.numPatterns() == 0 && reused.numStars() == 0 && ! reused.isLoaded();
-        passed = report ( "invalid options leave database empty", empty ) && passed;
-    }
+    Tetra3 t3;
+    T3Results results;
+    bool solved = t3.loadOptimizedDatabase ( path ) && t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results );
+    bool passed = checkResults ( "generated database", solved, results );
+    
+    // Generate again into the loaded database. This must give the same result.
+    
+    T3Database &reused = t3.getDatabase ( 0 );
+    bool same = reused.generate ( stars, gopts ) && reused.numPatterns() == npatterns && reused.numStars() == nstars;
+    passed = report ( "generate again into loaded database", same ) && passed;
+    
+    // Failing to generate must leave the database empty.
+    
+    T3GenerateOptions badopts;
+    bool empty = ! reused.generate ( stars, badopts ) && reused.numPatterns() == 0 && reused.numStars() == 0 && ! reused.isLoaded();
+    passed = report ( "invalid options leave database empty", empty ) && passed;
 
     return passed;
 }
@@ -415,7 +411,7 @@ int main ( int argc, const char *argv[] )
     const string tempPath = "SSTetraTest.tmp";
     bool passed = checkResults ( "NumPy database", true, results );
     if ( t3db.saveOptimized ( tempPath ) )
-        passed = testOnDemandDatabases ( tempPath, opts ) && passed;
+        passed = testTwoDatabases ( tempPath, opts ) && passed;
     else
     {
         cout << "FAIL: can't save native database to " << tempPath << endl;
