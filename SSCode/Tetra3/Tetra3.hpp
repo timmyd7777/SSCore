@@ -41,6 +41,8 @@ struct T3Star
     }
     
     T3Star ( double ra, double dec ) : T3Star ( SSVector ( SSSpherical ( ra, dec ) ) ) { }
+    
+    SSVector toVector ( void ) const { return SSVector ( xyz[0], xyz[1], xyz[2] ); }    // returns star's position as a double-precision vector
 };
 
 // Defines a pattern of four stars in a star catalog.
@@ -214,11 +216,6 @@ private:
         int64_t max[3];     // highest cube numbers along X, Y, Z
     };
 
-    // Return the position of a star (s) stored as either a double- or single-precision vector.
-
-    static const SSVector &position ( const SSVector &s ) { return s; }
-    static SSVector position ( const T3Star &s ) { return SSVector ( s.xyz[0], s.xyz[1], s.xyz[2] ); }
-
     // Returns the cube number along one axis which contains the coordinate (x).
     // Limits (x) to the range -1 to +1, because cubes outside the sphere are always empty.
 
@@ -249,13 +246,13 @@ public:
 
     // Adds the star at (index) in the vector of all stars (stars). Each star must be added only once.
 
-    template <typename Star> void add ( const std::vector<Star> &stars, uint32_t index )
+    void add ( const std::vector<T3Star> &stars, uint32_t index )
     {
         if ( index >= _next.size() )
             _next.resize ( stars.size(), kNone );
 
-        const SSVector &v = position ( stars[index] );
-        auto result = _first.insert ( { cubeID ( cubeNumber ( v.x ), cubeNumber ( v.y ), cubeNumber ( v.z ) ), index } );
+        const float *xyz = stars[index].xyz;
+        auto result = _first.insert ( { cubeID ( cubeNumber ( xyz[0] ), cubeNumber ( xyz[1] ), cubeNumber ( xyz[2] ) ), index } );
         if ( ! result.second )
         {
             _next[index] = result.first->second;
@@ -280,7 +277,7 @@ public:
     // Appends star indices to (found) in no particular order. If (found) is null, stops at the first star.
     // Returns true if there are any such stars, or false if none.
 
-    template <typename Star> bool search ( const std::vector<Star> &stars, const SSVector &center, double chord, std::vector<uint32_t> *found ) const
+    bool search ( const std::vector<T3Star> &stars, const SSVector &center, double chord, std::vector<uint32_t> *found ) const
     {
         bool any = false;
         Box box = getBox ( center, chord );
@@ -294,8 +291,8 @@ public:
 
                     for ( uint32_t index = cube->second; index != kNone; index = _next[index] )
                     {
-                        const SSVector &v = position ( stars[index] );
-                        double dx = v.x - center.x, dy = v.y - center.y, dz = v.z - center.z;
+                        const float *xyz = stars[index].xyz;
+                        double dx = xyz[0] - center.x, dy = xyz[1] - center.y, dz = xyz[2] - center.z;
                         if ( dx * dx + dy * dy + dz * dz >= chord * chord )
                             continue;
 

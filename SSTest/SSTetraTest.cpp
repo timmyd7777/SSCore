@@ -217,17 +217,17 @@ static bool testStarCubeGrid ( const vector<SSStar> &stars )
 {
     // Make identical databases with and without an index. Making the index twice must not add stars twice.
 
-    vector<SSVector> vectors;
+    vector<T3Star> t3stars;
     T3Database plain, indexed;
     T3StarCubeGrid grid ( 0.05 );
     for ( const SSStar &star : stars )
     {
-        vectors.push_back ( star.getFundamentalPosition() );
-        plain.addStar ( T3Star ( vectors.back() ) );
-        indexed.addStar ( T3Star ( vectors.back() ) );
+        t3stars.push_back ( T3Star ( star.getFundamentalPosition() ) );
+        plain.addStar ( t3stars.back() );
+        indexed.addStar ( t3stars.back() );
     }
-    for ( size_t i = 0; i < vectors.size(); i++ )
-        grid.add ( vectors, i );
+    for ( size_t i = 0; i < t3stars.size(); i++ )
+        grid.add ( t3stars, i );
     indexed.makeStarCubeIndex();
     indexed.makeStarCubeIndex();
 
@@ -243,15 +243,15 @@ static bool testStarCubeGrid ( const vector<SSStar> &stars )
         {
             double chord = 2.0 * sin ( degtorad ( radius ) / 2.0 );
             vector<uint32_t> expected, found;
-            for ( size_t i = 0; i < vectors.size(); i++ )
+            for ( size_t i = 0; i < t3stars.size(); i++ )
             {
-                SSVector d = vectors[i] - center;
+                SSVector d = t3stars[i].toVector() - center;
                 if ( d * d < chord * chord )
                     expected.push_back ( i );
             }
-            bool any = grid.search ( vectors, center, chord, &found );
+            bool any = grid.search ( t3stars, center, chord, &found );
             sort ( found.begin(), found.end() );
-            same = same && found == expected && any == ! expected.empty() && any == grid.search ( vectors, center, chord, nullptr );
+            same = same && found == expected && any == ! expected.empty() && any == grid.search ( t3stars, center, chord, nullptr );
 
             vector<SSVector> v1 = plain.getNearbyStarVectors ( center, degtorad ( radius ) );
             vector<SSVector> v2 = indexed.getNearbyStarVectors ( center, degtorad ( radius ) );

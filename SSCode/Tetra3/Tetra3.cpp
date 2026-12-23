@@ -314,8 +314,7 @@ T3PatternVectors T3Database::getStarPatternVectors ( const T3Pattern &p )
     for ( int i = 0; i < 4; i++ )
     {
         uint32_t index = p.stars[i];
-        T3Star star = getStar ( index );
-        pv.vectors[i] = SSVector ( star.xyz[0], star.xyz[1], star.xyz[2] ); // T3Vector ( star.ra, star.dec );
+        pv.vectors[i] = getStar ( index ).toVector();
     }
     return pv;
 }
@@ -531,12 +530,12 @@ static bool validOptions ( const T3GenerateOptions &opt )
 }
 
 // Selects catalog stars (stars) which meet the magnitude, right ascension, and declination limits in
-// the generator options (opt). Returns their J2000 unit vectors at the requested epoch, brightest first.
+// the generator options (opt). Returns their J2000 positions at the requested epoch, brightest first.
 // Stars of equal magnitude stay in catalog order, so results are repeatable.
 
-static std::vector<SSVector> selectCatalogStars ( const std::vector<SSStar> &stars, const T3GenerateOptions &opt )
+static std::vector<T3Star> selectCatalogStars ( const std::vector<SSStar> &stars, const T3GenerateOptions &opt )
 {
-    std::vector<std::pair<float,SSVector>> selected;
+    std::vector<std::pair<float,T3Star>> selected;
     for ( const SSStar &star : stars )
     {
         // Skip stars with invalid positions, and stars which are too faint or have no known magnitude.
@@ -563,16 +562,16 @@ static std::vector<SSVector> selectCatalogStars ( const std::vector<SSStar> &sta
         if ( dec < opt.range_dec[0] || dec > opt.range_dec[1] )
             continue;
 
-        selected.push_back ( { mag, position } );
+        selected.push_back ( { mag, T3Star ( position ) } );
     }
 
     std::stable_sort ( selected.begin(), selected.end(),
-        [] ( const std::pair<float,SSVector> &a, const std::pair<float,SSVector> &b ) { return a.first < b.first; } );
+        [] ( const std::pair<float,T3Star> &a, const std::pair<float,T3Star> &b ) { return a.first < b.first; } );
 
-    std::vector<SSVector> vectors;
-    for ( const std::pair<float,SSVector> &star : selected )
-        vectors.push_back ( star.second );
-    return vectors;
+    std::vector<T3Star> sorted;
+    for ( const std::pair<float,T3Star> &star : selected )
+        sorted.push_back ( star.second );
+    return sorted;
 }
 
 // Returns the field scales, in degrees, at which to make patterns for fields of view
@@ -596,35 +595,35 @@ static std::vector<double> getFieldScales ( double min_fov, double max_fov, doub
     return scales;
 }
 
-// Creates a grid for finding stars near any position on the celestial sphere. Adds stars from the vector of
-// star positions (vectors) whose elements in (kept) are true. The grid works best for searches of the given
+// Creates a grid for finding stars near any position on the celestial sphere. Adds stars from the vector
+// of all stars (stars) whose elements in (kept) are true. The grid works best for searches of the given
 // radius (chord), a straight-line distance in units of the sphere's radius: cubes are twice that size,
 // so a search looks in no more than 8.
 
-static T3StarCubeGrid makeStarCubeGrid ( const std::vector<SSVector> &vectors, const std::vector<bool> &kept, double chord )
+static T3StarCubeGrid makeStarCubeGrid ( const std::vector<T3Star> &stars, const std::vector<bool> &kept, double chord )
 {
     T3StarCubeGrid grid ( chord * 2.0 );
-    for ( size_t i = 0; i < vectors.size(); i++ )
+    for ( size_t i = 0; i < stars.size(); i++ )
         if ( kept[i] )
-            grid.add ( vectors, i );
+            grid.add ( stars, i );
     return grid;
 }
 
-// Thins out stars to an even density over the sky. Goes through star unit vectors (vectors) in order,
+// Thins out stars to an even density over the sky. Goes through all stars (stars) in order,
 // brightest first, and keeps each star which is not closer than (separation) radians to any star already kept.
 // On input, (kept) has one element per star, true for stars which must be kept.
 // On output, elements for newly-kept stars are also true.
 
-static void keepSeparatedStars ( const std::vector<SSVector> &vectors, double separation, std::vector<bool> &kept )
+static void keepSeparatedStars ( const std::vector<T3Star> &stars, double separation, std::vector<bool> &kept )
 {
     double chord = angleToChord ( separation );
-    T3StarCubeGrid grid = makeStarCubeGrid ( vectors, kept, chord );
+    T3StarCubeGrid grid = makeStarCubeGrid ( stars, kept, chord );
 
-    for ( size_t i = 0; i < vectors.size(); i++ )
-        if ( ! kept[i] && ! grid.search ( vectors, vectors[i], chord, nullptr ) )
+    for ( size_t i = 0; i < stars.size(); i++ )
+        if ( ! kept[i] && ! grid.search ( stars, stars[i].toVector(), chord, nullptr ) )
         {
             kept[i] = true;
-            grid.add ( vectors, i );
+            grid.add ( stars, i );
         }
 }
 
@@ -659,11 +658,11 @@ static void addFieldPatterns ( const std::vector<uint32_t> &indices, int max_pat
 }
 
 // Makes patterns at one field scale (fov), in degrees, and appends them to (patterns).
-// Uses only stars whose elements in (kept) are true. Star unit vectors (vectors) must be sorted brightest first.
+// Uses only stars whose elements in (kept) are true. The vector of all stars (stars) must be sorted brightest first.
 // Patterns are made in overlapping circles spread evenly over the whole sky, with size, spacing,
 // and number of patterns given by the generator options (opt).
 
-static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::vector<bool> &kept, double fov, const T3GenerateOptions &opt, std::vector<T3Pattern> &patterns )
+static void addScalePatterns ( const std::vector<T3Star> &stars, const std::vector<bool> &kept, double fov, const T3GenerateOptions &opt, std::vector<T3Pattern> &patterns )
 {
     // Find circle radius, and number of circles from the area of the whole sky in square degrees.
     
@@ -671,7 +670,7 @@ static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::
     double spacing = fov * opt.field_spacing;
     double ncircles = ceil ( 41253.0 / ( spacing * spacing ) );
 
-    T3StarCubeGrid grid = makeStarCubeGrid ( vectors, kept, chord );
+    T3StarCubeGrid grid = makeStarCubeGrid ( stars, kept, chord );
 
     // Neighboring circles often make the same patterns. Remove duplicates whenever the number
     // of patterns doubles, so that they don't use too much memory.
@@ -689,7 +688,7 @@ static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::
         SSVector center ( r * cos ( lon ), r * sin ( lon ), z );
 
         indices.clear();
-        grid.search ( vectors, center, chord, &indices );
+        grid.search ( stars, center, chord, &indices );
         std::sort ( indices.begin(), indices.end() );
         addFieldPatterns ( indices, opt.patterns_per_field, patterns );
 
@@ -715,27 +714,27 @@ bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3Generate
     if ( ! validOptions ( options ) )
         return false;
 
-    // Get unit vectors of usable stars, brightest first. From here on, stars are identified by index in this vector.
+    // Get usable stars, brightest first. From here on, stars are identified by index in this vector.
 
-    std::vector<SSVector> vectors = selectCatalogStars ( catalog, options );
+    std::vector<T3Star> selected = selectCatalogStars ( catalog, options );
     double minfov = options.min_fov > 0.0 ? options.min_fov : options.max_fov;
     std::vector<double> scales = getFieldScales ( minfov, options.max_fov, options.multiscale_step );
     
     // At each field scale, choose evenly-spaced pattern stars, starting afresh, then make patterns with them.
     // If there is only one scale, space stars for the narrowest field. Remember stars kept at any scale.
 
-    std::vector<bool> kept ( vectors.size(), false );
+    std::vector<bool> kept ( selected.size(), false );
     std::vector<T3Pattern> newpats;
     for ( double fov : scales )
     {
-        std::vector<bool> kept_at_fov ( vectors.size(), false );
+        std::vector<bool> kept_at_fov ( selected.size(), false );
         double separation = 0.6 * ( scales.size() == 1 ? minfov : fov ) / sqrt ( options.pattern_stars_per_fov );
-        keepSeparatedStars ( vectors, degtorad ( separation ), kept_at_fov );
+        keepSeparatedStars ( selected, degtorad ( separation ), kept_at_fov );
         for ( size_t i = 0; i < kept.size(); i++ )
             if ( kept_at_fov[i] )
                 kept[i] = true;
         
-        addScalePatterns ( vectors, kept_at_fov, fov, options, newpats );
+        addScalePatterns ( selected, kept_at_fov, fov, options, newpats );
     }
 
     // Remove patterns repeated in different circles or scales. Pattern indices are
@@ -748,7 +747,7 @@ bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3Generate
     // Add more closely spaced stars for verifying solutions.
 
     double separation = 0.6 * minfov / sqrt ( options.verification_stars_per_fov );
-    keepSeparatedStars ( vectors, degtorad ( separation ), kept );
+    keepSeparatedStars ( selected, degtorad ( separation ), kept );
 
     // Store metadata. This must be done before adding patterns, which depend on the number of bins.
     
@@ -766,12 +765,12 @@ bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3Generate
 
     // Store only the stars we kept, and save their new indices.
     
-    std::vector<uint32_t> newindex ( vectors.size(), 0 );
-    for ( size_t i = 0; i < vectors.size(); i++ )
+    std::vector<uint32_t> newindex ( selected.size(), 0 );
+    for ( size_t i = 0; i < selected.size(); i++ )
         if ( kept[i] )
         {
             newindex[i] = stars.size();
-            addStar ( T3Star ( vectors[i] ) );
+            addStar ( selected[i] );
         }
 
     // Store patterns with new star indices.
@@ -1566,8 +1565,7 @@ std::vector<SSVector> T3Database::getNearbyStarVectors ( const SSVector &vector,
 
     auto addIfNearby = [&] ( size_t i )
     {
-        const T3Star &star = stars[i];
-        SSVector star_vector ( star.xyz[0], star.xyz[1], star.xyz[2] );
+        SSVector star_vector = stars[i].toVector();
         if ( star_vector.dotProduct ( vector ) > cosrad )
             nearby_star_vectors.push_back ( star_vector );
     };
