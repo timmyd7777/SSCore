@@ -176,7 +176,35 @@ struct T3StarCube
     std::vector<uint32_t> starindex;
 };
 
+// Owns the open pattern file of an on-demand T3Database, and closes it on destruction.
+// Can be moved but not copied, so that exactly one owner ever closes the file.
+// Converts to and from FILE *, so it can be passed to the C standard library file functions.
+
+struct T3File
+{
+    FILE *fp = NULL;    // open file, or NULL if none
+
+    T3File ( void ) { }
+    ~T3File ( void ) { if ( fp ) fclose ( fp ); }
+
+    T3File ( const T3File &other ) = delete;
+    T3File &operator = ( const T3File &other ) = delete;
+
+    // Moving takes over the file from (other), and leaves its file pointer NULL.
+    // Move assignment closes any file this object held before.
+
+    T3File ( T3File &&other ) noexcept { std::swap ( fp, other.fp ); }
+    T3File &operator = ( T3File &&other ) noexcept { T3File temp ( std::move ( other ) ); std::swap ( fp, temp.fp ); return *this; }
+
+    // Takes ownership of file (f), which may be NULL. Does not close any file already held;
+    // the caller must do that first.
+
+    T3File &operator = ( FILE *f ) { fp = f; return *this; }
+    operator FILE * ( void ) const { return fp; }
+};
+
 // Contains a Tetra3 database of patterns and stars, and associated metadata.
+// Can be moved but not copied, because it may own an open pattern file.
 // Patterns can be loaded into RAM (faster), or read on-demand from file (slower).
 // Currently multi-threaded execution only works when the database is loaded into RAM!
 
@@ -186,7 +214,7 @@ private:
     static constexpr unsigned int _MAGIC_RAND = 2654435761;
     static constexpr unsigned int _PATTERN_MULT = 2;
     
-    FILE *fp = NULL;                    // pointer to pattern file, NULL if patterns are loaded into RAM.
+    T3File fp;                          // pattern file, NULL if patterns are loaded into RAM.
     std::vector<T3Star> stars;          // vector of stars
     std::map<uint32_t,T3StarCube> starCubes;  // index to stars, sorted by their XYZ coordinates into cubes for fast retrieval by position
     std::vector<T3Pattern> patterns;    // vector of patterns loaded into RAM, empty if fp is valid.
@@ -215,7 +243,10 @@ public:
     float range_dec[2] = { 0.0 };       // only stars within the give declination range (min_dec, max_dec) in degrees (-90 to 90)will be kept in the database.
 
     T3Database ( void ) { };
-    ~T3Database ( void ) { if ( fp ) fclose ( fp ); }
+    T3Database ( const T3Database &other ) = delete;
+    T3Database &operator = ( const T3Database &other ) = delete;
+    T3Database ( T3Database &&other ) noexcept = default;
+    T3Database &operator = ( T3Database &&other ) noexcept = default;
     
     void newPatterns ( size_t max_patterns ) { patindex = std::vector<uint32_t> ( max_patterns * _PATTERN_MULT ); }
     void addPattern ( const T3Pattern &p );

@@ -1209,10 +1209,18 @@ bool Tetra3::solveFromSources ( const std::vector<T3Source> &sources, float widt
     for ( int i = 0; i < dbs.size(); i++ )
     {
         T3Database &db = dbs[i];
-        if ( options.fov_estimate < 0.7 && db.max_fov >= 0.7 )
-            continue;
-        if ( options.fov_estimate > 0.7 && db.max_fov <= 0.7 )
-            continue;
+
+        // If field of view is known, skip databases on the other side of the 0.7 degree limit between
+        // narrow and wide fields. If it is unknown (zero), try every database.
+
+        if ( options.fov_estimate > 0.0 )
+        {
+            if ( options.fov_estimate < 0.7 && db.max_fov >= 0.7 )
+                continue;
+            if ( options.fov_estimate > 0.7 && db.max_fov <= 0.7 )
+                continue;
+        }
+
         bool solved = solveFromSources ( db, sources, width, height, options, results );
         if ( solved )
             return true;
