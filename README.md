@@ -129,7 +129,7 @@ This directory contains a test program (SSTest.cpp), which hopefully serves as a
 
 **SSMountTest** is a simple test program for the SSMount telescope mount communication class, and its underlying SSSerial/SSSocket classes. SSMountTest can be compiled for MacOS, Windows, and Linux using the SSTest project (or Makefile) in the respective SSTeast directories for those platforms. SSMountTest.cpp does not build on iOS or Android, but the SSMount class works with socket communication on those mobile platforms.
 
-**SSTetraTest** is a test program for the C++ Tetra3 plate solver. It can be compiled for MacOS, Windows, and Linux. The Tetra3 test executable takes two command-line arguments: the path to the `Tetra3.npz` pattern database, and the path to the `Brightest.csv` star catalog, which it uses to test the pattern database generator. The C++ Tetra3 code compiles and runs on iOS and Android, but this test program does not yet support mobile platforms. 
+**SSTetraTest** is a test program for the C++ Tetra3 plate solver. It can be compiled for MacOS, Windows, and Linux. The Tetra3 test executable takes two command-line arguments: the path to the `SSData` directory, and the path to an output directory. It solves a test image using the pattern database `Tetra3.dat` in the output directory. If there is no such file, it generates one from `SSData/Stars/Brightest.csv`. The C++ Tetra3 code compiles and runs on iOS and Android, but this test program does not yet support mobile platforms. 
 
 Version History
 ---------------

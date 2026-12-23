@@ -52,11 +52,11 @@
       </BuildableProductRunnable>
       <CommandLineArguments>
          <CommandLineArgument
-            argument = "&quot;$(PROJECT_DIR)/../../SSData/Stars/Tetra3.npz&quot;"
+            argument = "&quot;$(PROJECT_DIR)/../../SSData&quot;"
             isEnabled = "YES">
          </CommandLineArgument>
          <CommandLineArgument
-            argument = "&quot;$(PROJECT_DIR)/../../SSData/Stars/Brightest.csv&quot;"
+            argument = "&quot;$(PROJECT_DIR)&quot;"
             isEnabled = "YES">
          </CommandLineArgument>
       </CommandLineArguments>
