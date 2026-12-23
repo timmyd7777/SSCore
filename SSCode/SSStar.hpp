@@ -67,11 +67,11 @@ public:
     vector<SSIdentifier> getIdentifiers ( void ) { return _idents; }
     void sortIdentifiers ( void );
     
-    SSVector getFundamentalPosition ( void ) { return _position; }
-    SSVector getFundamentalVelocity ( void ) { return _velocity; }
+    SSVector getFundamentalPosition ( void ) const { return _position; }
+    SSVector getFundamentalVelocity ( void ) const { return _velocity; }
     SSSpherical getFundamentalCoords ( void );
     SSSpherical getFundamentalMotion ( void );
-    float getVMagnitude ( void ) { return _Vmag; }
+    float getVMagnitude ( void ) const { return _Vmag; }
     float getBMagnitude ( void ) { return _Bmag; }
     string getSpectralType ( void ) { return _spectrum; }
     float getParallax ( void ) { return _parallax; }

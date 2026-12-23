@@ -3,8 +3,10 @@
 //  Created by Tim DeBenedictis on 11/24/23.
 //  Copyright © 2023 Southern Stars. All rights reserved.
 //
-// This test program takes one command-line argument: the path to the pattern database in .npz format.
-// That pattern dataase is located in SSCore/SSData/Stars/Tetra3.npz
+// This test program takes two command-line arguments:
+// 1) the path to the pattern database in .npz format, located in SSCore/SSData/Stars/Tetra3.npz
+// 2) the path to a CSV-format star catalog, located in SSCore/SSData/Stars/Brightest.csv
+// The second is optional; if absent, the pattern database generator is not tested.
 // The expected console output is as follows:
 //
 // Loaded Tetra3 database with 116537 patterns and 6043 stars
@@ -18,7 +20,9 @@
 // The program returns zero if all tests pass. It writes, then deletes, a temporary
 // database file (SSTetraTest.tmp) in the current directory.
 
+#include <bitset>
 #include "SSMatrix.hpp"
+#include "SSStar.hpp"
 #include "Tetra3.hpp"
 
 // (x,y) coordinates sources extracted from test image IMG_2023-08-16-20-38-05.png
@@ -154,6 +158,162 @@ static bool testUnknownFoV ( Tetra3 &t3, T3Options opts )
     return checkResults ( "unknown field of view", solved, results );
 }
 
+// Prints the outcome (passed) of the test described by (name), and returns that outcome.
+
+static bool report ( const string &name, bool passed )
+{
+    cout << ( passed ? "PASS: " : "FAIL: " ) << name << endl;
+    return passed;
+}
+
+// Generates a wide-field database from catalog stars (stars) for fields 10 to 90 degrees wide, saves it to a temporary
+// file (path), then reloads it both in RAM and on demand, and solves the test image using solver options (opts).
+// The generator must also replace the previous contents of a database, including an open pattern file.
+// Returns true if successful or false on failure.
+
+static bool testGenerator ( const vector<SSStar> &stars, const string &path, const T3Options &opts )
+{
+    T3GenerateOptions gopts;
+    gopts.max_fov = 90.0;
+    gopts.min_fov = 10.0;
+
+    T3Database db;
+    if ( ! report ( "generate wide-field database", db.generate ( stars, gopts ) && db.saveOptimized ( path ) ) )
+        return false;
+    
+    size_t npatterns = db.numPatterns(), nstars = db.numStars();
+    cout << "Generated " << npatterns << " patterns and " << nstars << " stars\n";
+
+    bool passed = true;
+    for ( bool loadPatterns : { true, false } )
+    {
+        Tetra3 t3;
+        T3Results results;
+        bool solved = t3.loadOptimizedDatabase ( path, loadPatterns ) && t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results );
+        passed = checkResults ( loadPatterns ? "generated database in RAM" : "generated database on demand", solved, results ) && passed;
+        
+        // Generate again into the loaded database. This must give the same result.
+        
+        T3Database &reused = t3.getDatabase ( 0 );
+        bool same = reused.generate ( stars, gopts ) && reused.numPatterns() == npatterns && reused.numStars() == nstars;
+        passed = report ( "generate again into loaded database", same ) && passed;
+        
+        // Failing to generate must leave the database empty.
+        
+        T3GenerateOptions badopts;
+        bool empty = ! reused.generate ( stars, badopts ) && reused.numPatterns() == 0 && reused.numStars() == 0 && ! reused.isLoaded();
+        passed = report ( "invalid options leave database empty", empty ) && passed;
+    }
+
+    return passed;
+}
+
+// Generates a database from the brightest stars in the catalog (stars) with no limit on patterns per circle,
+// then compares its pattern count with a brute-force count of all sets of four stars which fit in any one circle.
+// Returns true if the counts are the same, or false if not.
+
+static bool testUnlimitedPatterns ( const vector<SSStar> &stars )
+{
+    T3GenerateOptions gopts;
+    gopts.max_fov = 60.0;
+    gopts.star_max_magnitude = 3.0;
+    gopts.patterns_per_field = 0;
+    
+    T3Database db;
+    db.generate ( stars, gopts );
+
+    // Choose pattern stars, brightest first, by comparing each star to all stars already chosen.
+
+    vector<SSStar> bright;
+    for ( const SSStar &star : stars )
+        if ( star.getVMagnitude() <= gopts.star_max_magnitude )
+            bright.push_back ( star );
+    stable_sort ( bright.begin(), bright.end(), [] ( const SSStar &a, const SSStar &b ) { return a.getVMagnitude() < b.getVMagnitude(); } );
+    
+    vector<SSVector> chosen;
+    double separation = degtorad ( 0.6 * gopts.max_fov / sqrt ( gopts.pattern_stars_per_fov ) );
+    for ( const SSStar &star : bright )
+    {
+        SSVector position = star.getFundamentalPosition();
+        bool keep = true;
+        for ( SSVector &other : chosen )
+            keep = keep && position.angularSeparation ( other ) >= separation;
+        if ( keep )
+            chosen.push_back ( position );
+    }
+    
+    // Find which circles contain each star.
+
+    const int kMaxCircles = 256;
+    int ncircles = ceil ( 41253.0 / pow ( gopts.max_fov * gopts.field_spacing, 2.0 ) );
+    if ( ncircles > kMaxCircles )
+        return report ( "too many circles for brute-force count", false );
+
+    vector<bitset<kMaxCircles>> circles ( chosen.size() );
+    for ( int i = 0; i < ncircles; i++ )
+    {
+        SSVector center ( SSSpherical ( i * 2.399963229728653, asin ( 1.0 - 2.0 * ( i + 0.5 ) / ncircles ), 1.0 ) );
+        for ( size_t j = 0; j < chosen.size(); j++ )
+            circles[j][i] = center.angularSeparation ( chosen[j] ) < degtorad ( gopts.max_fov * gopts.field_radius );
+    }
+    
+    // Count sets of four stars which have at least one circle in common.
+
+    size_t count = 0;
+    for ( size_t i = 0; i < chosen.size(); i++ )
+        for ( size_t j = i + 1; j < chosen.size(); j++ )
+            for ( size_t k = j + 1; k < chosen.size(); k++ )
+                for ( size_t l = k + 1; l < chosen.size(); l++ )
+                    if ( ( circles[i] & circles[j] & circles[k] & circles[l] ).any() )
+                        count++;
+    
+    return report ( "unlimited patterns: generated " + to_string ( db.numPatterns() ) + ", brute force " + to_string ( count ), count > 0 && db.numPatterns() == count );
+}
+
+// Tests that the generator applies right ascension and declination limits, including an RA range which crosses 0h,
+// and proper motion, using catalog stars (stars). Returns true if successful or false on failure.
+
+static bool testRangeAndEpoch ( const vector<SSStar> &stars )
+{
+    // Every star must be inside the limits.
+    
+    T3GenerateOptions gopts;
+    gopts.max_fov = 20.0;
+    gopts.range_ra[0] = 330.0;
+    gopts.range_ra[1] = 30.0;
+    gopts.range_dec[0] = -20.0;
+    gopts.range_dec[1] = 40.0;
+    
+    T3Database db;
+    bool inside = db.generate ( stars, gopts ), before = false, after = false;
+    for ( size_t i = 0; i < db.numStars(); i++ )
+    {
+        T3Star star = db.getStar ( i );
+        double ra = radtodeg ( atan2 ( star.xyz[1], star.xyz[0] ) ), dec = radtodeg ( asin ( star.xyz[2] ) );
+        inside = inside && fabs ( ra ) < 30.001 && dec > -20.001 && dec < 40.001;
+        before = before || ra < 0.0;
+        after = after || ra > 0.0;
+    }
+    bool passed = report ( "RA range crossing 0h, and Dec range", inside && before && after );
+
+    // Make four stars near the vernal equinox; the brightest moves north by 0.001 radian per year.
+    
+    vector<SSStar> moving ( 4 );
+    for ( int i = 0; i < 4; i++ )
+    {
+        moving[i].setFundamentalMotion ( SSSpherical ( 0.1 * ( i % 2 ), 0.1 * ( i / 2 ), INFINITY ), SSSpherical ( 0.0, i == 0 ? 0.001 : 0.0, INFINITY ) );
+        moving[i].setVMagnitude ( i );
+    }
+    
+    T3GenerateOptions mopts;
+    mopts.max_fov = 20.0;
+    mopts.epoch = 2010.0;
+    bool moved = db.generate ( moving, mopts ) && fabs ( db.getStar ( 0 ).xyz[2] - 0.01 ) < 1.0e-5;
+    mopts.epoch = 2000.0;
+    moved = moved && db.generate ( moving, mopts ) && db.getStar ( 0 ).xyz[2] == 0.0;
+    return report ( "proper motion", moved ) && passed;
+}
+
 int main ( int argc, const char *argv[] )
 {
     Tetra3 t3 = Tetra3();
@@ -206,8 +366,28 @@ int main ( int argc, const char *argv[] )
         cout << "FAIL: can't save native database to " << tempPath << endl;
         passed = false;
     }
-    remove ( tempPath.c_str() );
     passed = testUnknownFoV ( t3, opts ) && passed;
+
+    // Test pattern database generator if we have a star catalog.
+    
+    if ( argc > 2 )
+    {
+        SSObjectVec objects;
+        vector<SSStar> stars;
+        SSImportObjectsFromCSV ( argv[2], objects );
+        for ( size_t i = 0; i < objects.size(); i++ )
+            if ( SSGetStarPtr ( objects[i] ) )
+                stars.push_back ( *SSGetStarPtr ( objects[i] ) );
+        
+        cout << "Imported " << stars.size() << " stars from " << argv[2] << endl;
+        passed = testGenerator ( stars, tempPath, opts ) && passed;
+        passed = testUnlimitedPatterns ( stars ) && passed;
+        passed = testRangeAndEpoch ( stars ) && passed;
+    }
+    else
+        cout << "No star catalog; skipped database generator tests.\n";
+
+    remove ( tempPath.c_str() );
 
     return passed ? 0 : -3;
 }

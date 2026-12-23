@@ -140,10 +140,10 @@ run:	test
 runmount: mounttest
 	sudo ./ssmounttest
 
-# This target runs the sstetratest executable with the Tetra3 pattern database in the SSData/Stars directory.
+# This target runs the sstetratest executable with the Tetra3 pattern database and bright star catalog in the SSData/Stars directory.
 
 runtetra: tetratest
-	./sstetratest ../../SSData/Stars/Tetra3.npz
+	./sstetratest ../../SSData/Stars/Tetra3.npz ../../SSData/Stars/Brightest.csv
 	
 # This target runs the sstletest executable with TLE data in the SSData/SolarSystem/Satellites directory.
 

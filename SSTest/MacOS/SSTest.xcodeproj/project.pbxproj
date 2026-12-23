@@ -122,6 +122,21 @@
 		C90FBBEEF7E1761CAF989AE9 /* SSTour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 97224FB51443E255C291C2A7 /* SSTour.cpp */; };
 		DF47C8F026782561587C6F37 /* SSContour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E5A9B50411E0D8DDF782CF1E /* SSContour.cpp */; };
 		F48837BE9AD053674144422E /* SSContour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E5A9B50411E0D8DDF782CF1E /* SSContour.cpp */; };
+		A3D7E00130F1A2B4005C6D7E /* SSJPLDEphemeris.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A358CF10243779F200B39D5C /* SSJPLDEphemeris.cpp */; };
+		A3D7E00230F1A2B4005C6D7E /* SSFeature.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 27706A4A2565BC5E003C221A /* SSFeature.cpp */; };
+		A3D7E00330F1A2B4005C6D7E /* SSTime.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4703A8862404EF7F00BDD11C /* SSTime.cpp */; };
+		A3D7E00530F1A2B4005C6D7E /* SSMoonEphemeris.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3848E972450E9CD0085973F /* SSMoonEphemeris.cpp */; };
+		A3D7E00630F1A2B4005C6D7E /* SSConstellation.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3BFC836242BEDB2001CBE62 /* SSConstellation.cpp */; };
+		A3D7E00730F1A2B4005C6D7E /* SSPlanet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C3241EE07900197F8A /* SSPlanet.cpp */; };
+		A3D7E00830F1A2B4005C6D7E /* SSObject.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C0241EDBB400197F8A /* SSObject.cpp */; };
+		A3D7E00930F1A2B4005C6D7E /* SSCoordinates.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A36F9196240979770038FE04 /* SSCoordinates.cpp */; };
+		A3D7E00A30F1A2B4005C6D7E /* SSOrbit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A358D99B24147D3E009078A6 /* SSOrbit.cpp */; };
+		A3D7E00B30F1A2B4005C6D7E /* SSIdentifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30C7A4824251E96004FEF82 /* SSIdentifier.cpp */; };
+		A3D7E00C30F1A2B4005C6D7E /* SSStar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C6241EF45000197F8A /* SSStar.cpp */; };
+		A3D7E00D30F1A2B4005C6D7E /* SSContour.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E5A9B50411E0D8DDF782CF1E /* SSContour.cpp */; };
+		A3D7E00E30F1A2B4005C6D7E /* SSImportTLE.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A307FB07297A31E7003E30AD /* SSImportTLE.cpp */; };
+		A3D7E00F30F1A2B4005C6D7E /* SSPSEphemeris.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A3ED2F8E244614A00040ECE5 /* SSPSEphemeris.cpp */; };
+		A3D7E01030F1A2B4005C6D7E /* SSTLE.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A33E45B62438E7F900C15780 /* SSTLE.cpp */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -587,6 +602,21 @@
 				A304AA982B105D33003E50AA /* Tetra3.cpp in Sources */,
 				A304AA8B2B105BC9003E50AA /* SSTetraTest.cpp in Sources */,
 				A304AA8C2B105BD6003E50AA /* SSAngle.cpp in Sources */,
+				A3D7E00130F1A2B4005C6D7E /* SSJPLDEphemeris.cpp in Sources */,
+				A3D7E00230F1A2B4005C6D7E /* SSFeature.cpp in Sources */,
+				A3D7E00330F1A2B4005C6D7E /* SSTime.cpp in Sources */,
+				A3D7E00530F1A2B4005C6D7E /* SSMoonEphemeris.cpp in Sources */,
+				A3D7E00630F1A2B4005C6D7E /* SSConstellation.cpp in Sources */,
+				A3D7E00730F1A2B4005C6D7E /* SSPlanet.cpp in Sources */,
+				A3D7E00830F1A2B4005C6D7E /* SSObject.cpp in Sources */,
+				A3D7E00930F1A2B4005C6D7E /* SSCoordinates.cpp in Sources */,
+				A3D7E00A30F1A2B4005C6D7E /* SSOrbit.cpp in Sources */,
+				A3D7E00B30F1A2B4005C6D7E /* SSIdentifier.cpp in Sources */,
+				A3D7E00C30F1A2B4005C6D7E /* SSStar.cpp in Sources */,
+				A3D7E00D30F1A2B4005C6D7E /* SSContour.cpp in Sources */,
+				A3D7E00E30F1A2B4005C6D7E /* SSImportTLE.cpp in Sources */,
+				A3D7E00F30F1A2B4005C6D7E /* SSPSEphemeris.cpp in Sources */,
+				A3D7E01030F1A2B4005C6D7E /* SSTLE.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -726,6 +756,10 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 3VXR2SZ857;
 				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"USE_VSOP_ELP=0",
+				);
 				MACOSX_DEPLOYMENT_TARGET = 13.1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
@@ -739,6 +773,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 3VXR2SZ857;
 				ENABLE_HARDENED_RUNTIME = YES;
+				GCC_PREPROCESSOR_DEFINITIONS = "USE_VSOP_ELP=0";
 				MACOSX_DEPLOYMENT_TARGET = 13.1;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};

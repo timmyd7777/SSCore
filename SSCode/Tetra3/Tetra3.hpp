@@ -15,6 +15,7 @@
 #include <cmath>
 
 #include "SSMatrix.hpp"
+#include "SSStar.hpp"
 #include "cnpy.h"
 
 typedef std::vector<int> T3HashCode;
@@ -170,6 +171,26 @@ struct T3Results
     void setRotationMatrix ( double ra, double dec, double roll );
 };
 
+// Arguments to T3Database::generate() method. The caller must set max_fov; all other fields have usable defaults.
+// The defaults for field_radius, field_spacing, and patterns_per_field were chosen using images 1.26 degrees wide.
+
+struct T3GenerateOptions
+{
+    float max_fov = 0.0;                    // Widest field of view the database should solve, in degrees; must be more than 0 and less than 180.
+    float min_fov = 0.0;                    // Narrowest field of view the database should solve, in degrees; zero means same as max_fov.
+    float multiscale_step = 1.5;            // Largest ratio between neighboring field scales; must be greater than 1.
+    int pattern_stars_per_fov = 10;         // Approximate number of stars used to make patterns in each field of view.
+    int verification_stars_per_fov = 30;    // Approximate number of stars used to verify solutions in each field of view.
+    float star_max_magnitude = 7.0;         // Faintest visual magnitude of stars used in the database.
+    float pattern_max_error = 0.005;        // Largest edge ratio difference allowed for a pattern match; also sets number of pattern bins.
+    float field_radius = 0.42;              // Radius of circles in which patterns are made, as a fraction of the field scale.
+    float field_spacing = 0.3;              // Distance between circle centers, as a fraction of the field scale.
+    int patterns_per_field = 5;             // Largest number of patterns made in one circle; zero means no limit.
+    double epoch = 2000.0;                  // Julian year for star positions; 2000 means no proper motion is applied.
+    float range_ra[2] = { 0.0, 360.0 };     // Range of J2000 right ascension (min,max) in degrees, 0 to 360; crosses 0h if min > max.
+    float range_dec[2] = { -90.0, 90.0 };   // Range of J2000 declination (min,max) in degrees, -90 to +90.
+};
+
 struct T3StarCube
 {
     uint32_t id = 0;
@@ -248,7 +269,7 @@ public:
     T3Database ( T3Database &&other ) noexcept = default;
     T3Database &operator = ( T3Database &&other ) noexcept = default;
     
-    void newPatterns ( size_t max_patterns ) { patindex = std::vector<uint32_t> ( max_patterns * _PATTERN_MULT ); }
+    void newPatterns ( size_t max_patterns );
     void addPattern ( const T3Pattern &p );
     void addStar ( const T3Star &s ) { stars.push_back ( s ); }
     
@@ -267,6 +288,7 @@ public:
     bool saveOptimized ( const std::string &path );
     bool isLoaded ( void ) { return loaded; }
     void combineDatabase ( const T3Database &other );
+    bool generate ( const std::vector<SSStar> &stars, const T3GenerateOptions &options );
     
     T3PatternVectors getStarPatternVectors ( const T3Pattern &pattern );
     size_t getStarPatternVectors ( const std::vector<T3Pattern> &patterns, std::vector<T3PatternVectors> &pattern_vectors );

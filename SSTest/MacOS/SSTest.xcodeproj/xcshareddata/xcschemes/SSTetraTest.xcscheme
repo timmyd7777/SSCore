@@ -55,6 +55,10 @@
             argument = "&quot;$(PROJECT_DIR)/../../SSData/Stars/Tetra3.npz&quot;"
             isEnabled = "YES">
          </CommandLineArgument>
+         <CommandLineArgument
+            argument = "&quot;$(PROJECT_DIR)/../../SSData/Stars/Brightest.csv&quot;"
+            isEnabled = "YES">
+         </CommandLineArgument>
       </CommandLineArguments>
    </LaunchAction>
    <ProfileAction

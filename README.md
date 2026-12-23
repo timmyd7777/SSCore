@@ -62,13 +62,34 @@ You can build a version of SSCore without any dependency on VSOP2013 or ELPMPP02
 
 **Tetra3 Plate Solver**
 
-This work is a C++ implementation of the [ESA Tetra3](https://github.com/esa/tetra3) lost-in-space algorithm, derived from the original python. Currently, this translation only includes the solver. The catalogue generator and source centroids extractor in the original python are not yet ported to C++. Performance-wise, this C++ implementation is roughly 6-10x faster than the original python code, running on the same hardware.
+This work is a C++ implementation of the [ESA Tetra3](https://github.com/esa/tetra3) lost-in-space algorithm, derived from the original python. This translation includes the solver and a pattern database generator. The source centroids extractor in the original python is not yet ported to C++. Performance-wise, this C++ implementation is roughly 6-10x faster than the original python code, running on the same hardware.
+
+`T3Database::generate()` makes a pattern database from a vector of `SSStar`; then `saveOptimized()` saves it in our native format. It selects stars as ESA's python does, but makes only a few patterns from the brightest stars in each of many overlapping circles on the sky, instead of every combination of neighboring stars. This makes much smaller databases. For example:
+
+```
+SSObjectVec objects;
+SSImportObjectsFromCSV ( "SSData/Stars/Brightest.csv", objects );
+vector<SSStar> stars;
+for ( size_t i = 0; i < objects.size(); i++ )
+    if ( SSGetStarPtr ( objects[i] ) )
+        stars.push_back ( *SSGetStarPtr ( objects[i] ) );
+
+T3GenerateOptions options;    // see Tetra3.hpp for all options
+options.max_fov = 90.0;       // degrees
+options.min_fov = 10.0;       // degrees
+
+T3Database db;
+if ( db.generate ( stars, options ) )
+    db.saveOptimized ( "Tetra3.t3db" );
+```
+
+For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, `pattern_max_error` 0.002, and `pattern_stars_per_fov` 20. That makes 2.2 million patterns in a 72 MB file.
 
 The original [Tetra algorithm](https://digitalcommons.usu.edu/cgi/viewcontent.cgi?article=3655&context=smallsat) was developed by Julian Brown et. al. at MIT. The [code repository](https://github.com/brownj4/Tetra) developed by the original authors contains a C version, but that does not compile or run correctly.
 
 Instead, I used Gustav Pettersson's [python3 version](https://github.com/esa/tetra3) as a starting point. It can create much larger databases, and Gustav provides excellent support.
 
-I used a slightly-modified version of Carl Rogers' [cnpy](https://github.com/rogersce/cnpy) libray to read the NumPy .npz files from C++. The piece missing from cnpy was the ability to read structured NumPy arrays; I added that. Note that cnpy will no longer be needed in this project, when the C++ version of Tetra3 can build its own pattern databases.
+I used a slightly-modified version of Carl Rogers' [cnpy](https://github.com/rogersce/cnpy) libray to read the NumPy .npz files from C++. The piece missing from cnpy was the ability to read structured NumPy arrays; I added that. cnpy is only needed to load databases made by the python version of Tetra3, like the one in **SSData/Stars**.
 
 The matrix singular value decomposition implementation came from [svdfit.c](https://www.ngs.noaa.gov/gps-toolbox/sp3intrp/svdfit.c), part of a NOAA [GPS Toolbox](https://www.ngs.noaa.gov/gps-toolbox/sp3intrp/). That implementation is a slightly modified version of the svdcmp() routine from the time-honored [Numerical Recipes in C](http://www.nrbook.com/) by W.H. Press, et. al. 
 
@@ -108,7 +129,7 @@ This directory contains a test program (SSTest.cpp), which hopefully serves as a
 
 **SSMountTest** is a simple test program for the SSMount telescope mount communication class, and its underlying SSSerial/SSSocket classes. SSMountTest can be compiled for MacOS, Windows, and Linux using the SSTest project (or Makefile) in the respective SSTeast directories for those platforms. SSMountTest.cpp does not build on iOS or Android, but the SSMount class works with socket communication on those mobile platforms.
 
-**SSTetraTest** is a test program for the C++ Tetra3 plate solver. It can be compiled for MacOS, Windows, and Linux. The Tetra3 test executable takes one command-line argument: the path to the `Tetra3.npz` pattern database. The C++ Tetra3 code compiles and runs on iOS and Android, but this test program does not yet support mobile platforms. 
+**SSTetraTest** is a test program for the C++ Tetra3 plate solver. It can be compiled for MacOS, Windows, and Linux. The Tetra3 test executable takes two command-line arguments: the path to the `Tetra3.npz` pattern database, and the path to the `Brightest.csv` star catalog, which it uses to test the pattern database generator. The C++ Tetra3 code compiles and runs on iOS and Android, but this test program does not yet support mobile platforms. 
 
 Version History
 ---------------
@@ -129,3 +150,4 @@ Version History
 - **Version 2.11** - 18 Aug 2026: Added Comets.csv and Asteroids-13.csv file with data for ~4200 comets and ~20000 asteroids to H mag 13 from JPL and the MPC. Reorganized asteroid and comet data; added CSV column headers.
 - **Version 2.2** - 25 Nov 2026: Added GCAT satellite data; corrected penumbra calculation and ellipsoidal planet surface visibility; added JUPOS GRS longitude 1964-2027 CSV data; fixed HTM region multithreaded loading and memory leak. Tetra3 plate solver accepts multiple databases and has slightly improved accuracy; add SSCoordinates airmass calculation.
 - **Version 2.3** - 15 Dec 2026: Added SSTour for generating an observing schedule customized for a particular night and location, and SSTime::getLocalNoon(). Added SSContour for reading nebula contours. Added Melotte, Cederblad, and Trumpler catalog identifiers; fixed Sh2 and other identifier parsing bugs; added more NGC/IC object names. Improved WDS double star matching; fixed Fomalhaut in nearby-star data. Fixed Windows file path handling.
+- **Version 2.31** - 23 Dec 2026: Added a pattern database generator to the Tetra3 plate solver. Fixed use of a closed file when loading more than one Tetra3 database on demand, and solving with an unknown field of view.
