@@ -50,7 +50,6 @@ $(SOURCEDIR)/VSOP2013/VSOP2013p7.cpp \
 $(SOURCEDIR)/VSOP2013/VSOP2013p8.cpp \
 $(SOURCEDIR)/VSOP2013/VSOP2013p9.cpp \
 $(SOURCEDIR)/Tetra3/Tetra3.cpp \
-$(SOURCEDIR)/Tetra3/cnpy.cpp \
 $(SOURCEDIR)/Tetra3/svdcmp.c \
 
 # All SSCore headers needed to compile executable
@@ -94,7 +93,6 @@ $(SOURCEDIR)/SSView.hpp \
 $(SOURCEDIR)/VSOP2013/ELPMPP02.hpp \
 $(SOURCEDIR)/VSOP2013/VSOP2013.hpp \
 $(SOURCEDIR)/Tetra3/Tetra3.hpp \
-$(SOURCEDIR)/Tetra3/cnpy.h \
 $(SOURCEDIR)/Tetra3/svdcmp.h \
 
 # Name of C/C++ compiler
@@ -118,7 +116,7 @@ CFLAGS=-O2 \
 # -l = names of libraries to link with
 # -L = relative paths to directories containing libraries
 
-LDFLAGS=-lstdc++ -lm -lz -pthread
+LDFLAGS=-lstdc++ -lm -pthread
 
 # Generate list of object files from names of C and C++ source files
 

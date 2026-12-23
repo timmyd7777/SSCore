@@ -89,13 +89,11 @@ The original [Tetra algorithm](https://digitalcommons.usu.edu/cgi/viewcontent.cg
 
 Instead, I used Gustav Pettersson's [python3 version](https://github.com/esa/tetra3) as a starting point. It can create much larger databases, and Gustav provides excellent support.
 
-I used a slightly-modified version of Carl Rogers' [cnpy](https://github.com/rogersce/cnpy) libray to read the NumPy .npz files from C++. The piece missing from cnpy was the ability to read structured NumPy arrays; I added that. cnpy is only needed to load databases made by the python version of Tetra3, like the one in **SSData/Stars**.
-
 The matrix singular value decomposition implementation came from [svdfit.c](https://www.ngs.noaa.gov/gps-toolbox/sp3intrp/svdfit.c), part of a NOAA [GPS Toolbox](https://www.ngs.noaa.gov/gps-toolbox/sp3intrp/). That implementation is a slightly modified version of the svdcmp() routine from the time-honored [Numerical Recipes in C](http://www.nrbook.com/) by W.H. Press, et. al. 
 
 The C++ implementation of the binomial cumulative distribution function at the top of `Tetra3.cpp` may have been written by [ChatGPT](https://chat.openai.com).
 
-The **SSCode/Tetra3** directory contains the python code (`tetra3.py`) from which this C++ implementation was derived. The latest official `tetra3.py` has diverged from this since I began the C++ implementation, and I modified the python to read Southern Stars CSV-formatted star catalogs (as present in the **SSData** folder). A Tetra3 pattern database generated with my modified `tetra3.py` is included in the **SSData/Stars** subdirectory. See the README.md file there for more information. 
+The **SSCode/Tetra3** directory contains the python code (`tetra3.py`) from which this C++ implementation was derived. The latest official `tetra3.py` has diverged from this since I began the C++ implementation, and I modified the python to read Southern Stars CSV-formatted star catalogs (as present in the **SSData** folder). The C++ code cannot read pattern databases made by `tetra3.py`; use `T3Database::generate()` instead. 
 
 **Coding Style Standards**
 
@@ -109,7 +107,7 @@ SSData
 **SSData** is a collection of data on well-known astronomical objects, compiled and carefully vetted from a variety of modern astronomical catalogs and data sources.  It includes:
 
 - **_Solar System Objects:_** the major planets, dwarf planets (including Pluto!) and their natural satellites, with orbital and physical characteristics from [JPL Solar System Dynamics.](https://ssd.jpl.nasa.gov). Also current asteroid and comet data from the [Minor Planet Center](https://www.minorplanetcenter.net/iau/mpc.html), a selection of satellite TLE files from [CelesTrak](http://www.celestrak.com) and [N2YO](https://www.n2yo.com), and JPL's latest planetary and lunar [ephemeris](https://ssd.jpl.nasa.gov/?planet_eph_export).
-- **_Stars:_** the brightest and nearest stars, compiled from NASA's [SKY2000 Master Star Catalog](https://ui.adsabs.harvard.edu/abs/2015yCat.5145....0M/abstract), Hipparcos, [GAIA DR-3](https://www.cosmos.esa.int/web/gaia/dr3), and other sources; with official IAU [star names](http://www.pas.rochester.edu/~emamajek/WGSN/). A pattern database for the Tetra3 plate solver is also included.
+- **_Stars:_** the brightest and nearest stars, compiled from NASA's [SKY2000 Master Star Catalog](https://ui.adsabs.harvard.edu/abs/2015yCat.5145....0M/abstract), Hipparcos, [GAIA DR-3](https://www.cosmos.esa.int/web/gaia/dr3), and other sources; with official IAU [star names](http://www.pas.rochester.edu/~emamajek/WGSN/).
 - **_Deep Sky Objects:_** the Messier and Caldwell objects, with data from Wolfgang Steinicke's [Revised NGC and IC](http://www.klima-luft.de/steinicke/ngcic/ngcic_e.htm) catalogs, and enhanced using data from a few other sources.
 - **_Constellations:_** the 88 IAU-sanctioned constellations, including official IAU [boundary](https://watcheroftheskies.net/constellations/boundaries.html) and [shape](http://mkweb.bcgsc.ca/constellations/) data.
 
@@ -150,4 +148,4 @@ Version History
 - **Version 2.11** - 18 Aug 2026: Added Comets.csv and Asteroids-13.csv file with data for ~4200 comets and ~20000 asteroids to H mag 13 from JPL and the MPC. Reorganized asteroid and comet data; added CSV column headers.
 - **Version 2.2** - 25 Nov 2026: Added GCAT satellite data; corrected penumbra calculation and ellipsoidal planet surface visibility; added JUPOS GRS longitude 1964-2027 CSV data; fixed HTM region multithreaded loading and memory leak. Tetra3 plate solver accepts multiple databases and has slightly improved accuracy; add SSCoordinates airmass calculation.
 - **Version 2.3** - 15 Dec 2026: Added SSTour for generating an observing schedule customized for a particular night and location, and SSTime::getLocalNoon(). Added SSContour for reading nebula contours. Added Melotte, Cederblad, and Trumpler catalog identifiers; fixed Sh2 and other identifier parsing bugs; added more NGC/IC object names. Improved WDS double star matching; fixed Fomalhaut in nearby-star data. Fixed Windows file path handling.
-- **Version 2.31** - 23 Dec 2026: Added a pattern database generator to the Tetra3 plate solver. Fixed solving with an unknown field of view. Tetra3 databases are now always loaded into RAM; removed the option to read patterns from the file on demand. The native Tetra3 file format now stores star magnitudes, epoch, and RA/Dec range; native files made by earlier versions must be regenerated.
+- **Version 2.31** - 23 Dec 2026: Added a pattern database generator to the Tetra3 plate solver. Fixed solving with an unknown field of view. Tetra3 databases are now always loaded into RAM; removed the option to read patterns from the file on demand. The native Tetra3 file format now stores star magnitudes, epoch, and RA/Dec range; native files made by earlier versions must be regenerated. Removed support for NumPy .npz databases, the cnpy library, and Tetra3.npz.

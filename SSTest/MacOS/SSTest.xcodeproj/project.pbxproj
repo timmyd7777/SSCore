@@ -21,8 +21,6 @@
 		A304AA8F2B105BF5003E50AA /* SSUtilities.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A35D2B4824293BF80092DEA5 /* SSUtilities.cpp */; };
 		A304AA972B105D33003E50AA /* svdcmp.c in Sources */ = {isa = PBXBuildFile; fileRef = A304AA912B105D33003E50AA /* svdcmp.c */; };
 		A304AA982B105D33003E50AA /* Tetra3.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A304AA922B105D33003E50AA /* Tetra3.cpp */; };
-		A304AA992B105D33003E50AA /* cnpy.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A304AA932B105D33003E50AA /* cnpy.cpp */; };
-		A304AA9B2B105F68003E50AA /* libz.tbd in Frameworks */ = {isa = PBXBuildFile; fileRef = A304AA9A2B105F68003E50AA /* libz.tbd */; };
 		A30545C2241EDBB400197F8A /* SSObject.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C0241EDBB400197F8A /* SSObject.cpp */; };
 		A30545C5241EE07900197F8A /* SSPlanet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C3241EE07900197F8A /* SSPlanet.cpp */; };
 		A30545C8241EF45000197F8A /* SSStar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A30545C6241EF45000197F8A /* SSStar.cpp */; };
@@ -195,11 +193,8 @@
 		A304AA8A2B105BC9003E50AA /* SSTetraTest.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = SSTetraTest.cpp; path = ../SSTetraTest.cpp; sourceTree = "<group>"; };
 		A304AA912B105D33003E50AA /* svdcmp.c */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.c; path = svdcmp.c; sourceTree = "<group>"; };
 		A304AA922B105D33003E50AA /* Tetra3.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Tetra3.cpp; sourceTree = "<group>"; };
-		A304AA932B105D33003E50AA /* cnpy.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = cnpy.cpp; sourceTree = "<group>"; };
 		A304AA942B105D33003E50AA /* Tetra3.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = Tetra3.hpp; sourceTree = "<group>"; };
 		A304AA952B105D33003E50AA /* svdcmp.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = svdcmp.h; sourceTree = "<group>"; };
-		A304AA962B105D33003E50AA /* cnpy.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = cnpy.h; sourceTree = "<group>"; };
-		A304AA9A2B105F68003E50AA /* libz.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libz.tbd; path = usr/lib/libz.tbd; sourceTree = SDKROOT; };
 		A30545C0241EDBB400197F8A /* SSObject.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SSObject.cpp; sourceTree = "<group>"; };
 		A30545C1241EDBB400197F8A /* SSObject.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = SSObject.hpp; sourceTree = "<group>"; };
 		A30545C3241EE07900197F8A /* SSPlanet.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = SSPlanet.cpp; sourceTree = "<group>"; };
@@ -291,7 +286,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A304AA9B2B105F68003E50AA /* libz.tbd in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -326,8 +320,6 @@
 			children = (
 				A304AA942B105D33003E50AA /* Tetra3.hpp */,
 				A304AA922B105D33003E50AA /* Tetra3.cpp */,
-				A304AA962B105D33003E50AA /* cnpy.h */,
-				A304AA932B105D33003E50AA /* cnpy.cpp */,
 				A304AA952B105D33003E50AA /* svdcmp.h */,
 				A304AA912B105D33003E50AA /* svdcmp.c */,
 			);
@@ -446,7 +438,6 @@
 		A34D207F28D39E5C0005A5F1 /* Frameworks */ = {
 			isa = PBXGroup;
 			children = (
-				A304AA9A2B105F68003E50AA /* libz.tbd */,
 				A34D208028D39EAA0005A5F1 /* CoreFoundation.framework */,
 				A34D208228D39EB70005A5F1 /* IOKit.framework */,
 			);
@@ -597,7 +588,6 @@
 				A304AA8E2B105BEC003E50AA /* SSMatrix.cpp in Sources */,
 				A304AA8F2B105BF5003E50AA /* SSUtilities.cpp in Sources */,
 				A304AA972B105D33003E50AA /* svdcmp.c in Sources */,
-				A304AA992B105D33003E50AA /* cnpy.cpp in Sources */,
 				A304AA8D2B105BE0003E50AA /* SSVector.cpp in Sources */,
 				A304AA982B105D33003E50AA /* Tetra3.cpp in Sources */,
 				A304AA8B2B105BC9003E50AA /* SSTetraTest.cpp in Sources */,

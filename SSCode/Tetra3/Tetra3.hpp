@@ -17,7 +17,6 @@
 
 #include "SSMatrix.hpp"
 #include "SSStar.hpp"
-#include "cnpy.h"
 
 typedef std::vector<int> T3HashCode;
 
@@ -252,18 +251,14 @@ private:
     
 public:
 
-    std::string pattern_mode = "";      // Method used to identify star patterns.
     int pattern_size = 0;               // Number of stars in each pattern.
     int pattern_bins = 0;               // Number of bins per dimension in pattern catalog.
     float pattern_max_error = 0.0;      // Maximum difference allowed in pattern for a match. Default .005.
     float max_fov = 0.0;                // Maximum angle (in degrees) between stars in the same pattern.
     float min_fov = 0.0;                // Minimum FOV considered when the catalogue density is trimmed to size.
-    std::string star_catalog = "";      // Name of star catalog used to generate the database.
     int pattern_stars_per_fov = 0;      // Number of stars used for pattern matching in each region of size 'max_fov'. Default 10.
     int verification_stars_per_fov = 0; // Number of stars used for verification of the solution in each region of size 'max_fov'. Default 30.
     float star_max_magnitude = 0.0;     // Dimmest apparent magnitude of stars in database. Default 7.
-    bool simplify_pattern = false;      // If set to true, the patterns generated have maximum size of FOV/2 from the centre star, and will be generated much faster.
-                                        // If set to false (the default) the maximum separation of all stars in the pattern is FOV.
     double epoch = 0.0;                 // Julian year of star positions, including proper motion; zero if unknown.
     float range_ra[2] = { 0.0 };        // only stars within the given right ascension range (min_ra, max_ra) in degrees (0 to 360) will be kept in the database.
     float range_dec[2] = { 0.0 };       // only stars within the give declination range (min_dec, max_dec) in degrees (-90 to 90)will be kept in the database.
@@ -283,8 +278,6 @@ public:
     std::vector<T3Pattern> getAtIndex ( uint32_t index );
     void insertAtIndex ( const T3Pattern &p, uint32_t index );
 
-    bool loadFromNumPy ( const std::string &path );
-    void optimize ( void );
     bool loadOptimized ( const std::string &path );
     bool saveOptimized ( const std::string &path );
     bool isLoaded ( void ) { return loaded; }
@@ -315,7 +308,6 @@ public:
     
     Tetra3 ( void ) { };
     
-    bool loadDatabase ( const std::string &path ) { dbs.push_back ( T3Database() ); return dbs.back().loadFromNumPy( path ); }
     bool loadOptimizedDatabase ( const std::string &path ) { dbs.push_back ( T3Database() ); return dbs.back().loadOptimized ( path ); }
     int numDatabases ( void ) { return dbs.size(); }
     T3Database &getDatabase ( int i ) { return dbs[i]; }
