@@ -208,6 +208,61 @@ static bool testGenerator ( const vector<SSStar> &stars, const string &path, con
     return passed;
 }
 
+// Tests that searches with a star cube grid find exactly the same stars as brute-force searches, for the catalog
+// stars (stars), at various radii and positions. Includes positions on the axes, which are at the edges of cubes.
+// Tests both the grid itself, and a database with a star cube index.
+// Returns true if successful or false on failure.
+
+static bool testStarCubeGrid ( const vector<SSStar> &stars )
+{
+    // Make identical databases with and without an index. Making the index twice must not add stars twice.
+
+    vector<SSVector> vectors;
+    T3Database plain, indexed;
+    T3StarCubeGrid grid ( 0.05 );
+    for ( const SSStar &star : stars )
+    {
+        vectors.push_back ( star.getFundamentalPosition() );
+        plain.addStar ( T3Star ( vectors.back() ) );
+        indexed.addStar ( T3Star ( vectors.back() ) );
+    }
+    for ( size_t i = 0; i < vectors.size(); i++ )
+        grid.add ( vectors, i );
+    indexed.makeStarCubeIndex();
+    indexed.makeStarCubeIndex();
+
+    // Search around both ends of each axis, and points spread over the whole sky.
+
+    vector<SSVector> centers = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 }, { 0, 0, 1 }, { 0, 0, -1 } };
+    for ( int i = 0; i < 100; i++ )
+        centers.push_back ( SSVector ( SSSpherical ( i * 2.4, asin ( ( i - 49.5 ) / 50.0 ), 1.0 ) ) );
+
+    bool same = true;
+    for ( double radius : { 0.2, 1.0, 5.0, 20.0, 90.0, 180.0 } )   // degrees
+        for ( SSVector &center : centers )
+        {
+            double chord = 2.0 * sin ( degtorad ( radius ) / 2.0 );
+            vector<uint32_t> expected, found;
+            for ( size_t i = 0; i < vectors.size(); i++ )
+            {
+                SSVector d = vectors[i] - center;
+                if ( d * d < chord * chord )
+                    expected.push_back ( i );
+            }
+            bool any = grid.search ( vectors, center, chord, &found );
+            sort ( found.begin(), found.end() );
+            same = same && found == expected && any == ! expected.empty() && any == grid.search ( vectors, center, chord, nullptr );
+
+            vector<SSVector> v1 = plain.getNearbyStarVectors ( center, degtorad ( radius ) );
+            vector<SSVector> v2 = indexed.getNearbyStarVectors ( center, degtorad ( radius ) );
+            same = same && v1.size() == v2.size();
+            for ( size_t i = 0; same && i < v1.size(); i++ )
+                same = v1[i] == v2[i];
+        }
+
+    return report ( "star cube grid finds same stars as brute force", same );
+}
+
 // Generates a database from the brightest stars in the catalog (stars) with no limit on patterns per circle,
 // then compares its pattern count with a brute-force count of all sets of four stars which fit in any one circle.
 // Returns true if the counts are the same, or false if not.
@@ -381,6 +436,7 @@ int main ( int argc, const char *argv[] )
         
         cout << "Imported " << stars.size() << " stars from " << argv[2] << endl;
         passed = testGenerator ( stars, tempPath, opts ) && passed;
+        passed = testStarCubeGrid ( stars ) && passed;
         passed = testUnlimitedPatterns ( stars ) && passed;
         passed = testRangeAndEpoch ( stars ) && passed;
     }

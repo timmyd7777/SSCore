@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <chrono>
 #include <thread>
-#include <unordered_map>
 #include <mutex>
 #include <sys/stat.h>
 
@@ -359,6 +358,7 @@ bool T3Database::loadFromNumPy ( const std::string &path )
     
     patindex = std::vector<uint32_t> ( pattern_catalog.shape[0] );
     stars = std::vector<T3Star> ( star_table.shape[0] );
+    starCubes = T3StarCubeGrid();
     
     // Copy data from pattern_catalog array into patterns vector
     
@@ -506,95 +506,6 @@ void T3Database::combineDatabase ( const T3Database &other )
     npatterns = patterns.size();
 }
 
-// Sorts star positions into a grid of cubic cells, for quickly finding stars near any direction.
-// Only occupied cells use memory, so cells can be small. Used by the database generator.
-
-class T3StarGrid
-{
-private:
-    const std::vector<SSVector> &_vectors;              // unit vectors to all stars; must outlive this grid
-    double _cell_size;                                  // width of each cell, in units of the celestial sphere's radius
-    std::unordered_map<uint64_t,uint32_t> _first;       // maps cell ID to index of star most recently added to that cell
-    std::vector<uint32_t> _next;                        // for each star, index of star previously added to same cell, or kNone if none
-
-    static constexpr uint32_t kNone = 0xFFFFFFFF;       // marks the end of a cell's list of stars
-
-    // Returns the cell number along one axis which contains the coordinate (x), from -1 to +1.
-
-    int64_t cellNumber ( double x ) const { return floor ( ( x + 1.0 ) / _cell_size ); }
-
-    // Combines cell numbers along the three axes (i,j,k) into a single cell ID.
-
-    static uint64_t cellID ( int64_t i, int64_t j, int64_t k ) { return ( (uint64_t) i << 42 ) | ( (uint64_t) j << 21 ) | (uint64_t) k; }
-
-public:
-
-    // Creates a grid for the star unit vectors (vectors), and adds each star whose element in (kept) is true.
-    // Works best for searches of the given radius (chord), a straight-line distance in units of the sphere's radius.
-    // Cells are twice that size, so a search looks in no more than 8. Cell numbers must fit in 21 bits.
-
-    T3StarGrid ( const std::vector<SSVector> &vectors, const std::vector<bool> &kept, double chord ) : _vectors ( vectors ), _next ( vectors.size(), kNone )
-    {
-        _cell_size = std::max ( chord * 2.0, 1.0e-5 );
-        for ( size_t i = 0; i < vectors.size(); i++ )
-            if ( kept[i] )
-                add ( i );
-    }
-
-    // Adds the star at (index) in the vector of all star positions. Each star must be added only once.
-
-    void add ( uint32_t index )
-    {
-        const SSVector &v = _vectors[index];
-        auto result = _first.insert ( { cellID ( cellNumber ( v.x ), cellNumber ( v.y ), cellNumber ( v.z ) ), index } );
-        if ( ! result.second )
-        {
-            _next[index] = result.first->second;
-            result.first->second = index;
-        }
-    }
-
-    // Finds stars in the grid closer to the unit vector (center) than the straight-line distance (chord).
-    // Appends their indices to (found) in no particular order. If (found) is null, stops at the first star.
-    // Returns true if there are any such stars, or false if none.
-
-    bool search ( const SSVector &center, double chord, std::vector<uint32_t> *found ) const
-    {
-        bool any = false;
-        double r = std::min ( chord, 2.0 );
-        
-        // Cells beyond the unit sphere's bounding box are always empty, so limit the search to that box.
-        
-        int64_t imin = cellNumber ( std::max ( center.x - r, -1.0 ) ), imax = cellNumber ( std::min ( center.x + r, 1.0 ) );
-        int64_t jmin = cellNumber ( std::max ( center.y - r, -1.0 ) ), jmax = cellNumber ( std::min ( center.y + r, 1.0 ) );
-        int64_t kmin = cellNumber ( std::max ( center.z - r, -1.0 ) ), kmax = cellNumber ( std::min ( center.z + r, 1.0 ) );
-
-        for ( int64_t i = imin; i <= imax; i++ )
-            for ( int64_t j = jmin; j <= jmax; j++ )
-                for ( int64_t k = kmin; k <= kmax; k++ )
-                {
-                    auto cell = _first.find ( cellID ( i, j, k ) );
-                    if ( cell == _first.end() )
-                        continue;
-
-                    for ( uint32_t index = cell->second; index != kNone; index = _next[index] )
-                    {
-                        const SSVector &v = _vectors[index];
-                        double dx = v.x - center.x, dy = v.y - center.y, dz = v.z - center.z;
-                        if ( dx * dx + dy * dy + dz * dz >= chord * chord )
-                            continue;
-                        
-                        any = true;
-                        if ( found == nullptr )
-                            return true;
-                        found->push_back ( index );
-                    }
-                }
-
-        return any;
-    }
-};
-
 // Returns the straight-line distance between two points on the unit sphere
 // which are separated by (angle) in radians, from zero to pi.
 
@@ -685,6 +596,20 @@ static std::vector<double> getFieldScales ( double min_fov, double max_fov, doub
     return scales;
 }
 
+// Creates a grid for finding stars near any position on the celestial sphere. Adds stars from the vector of
+// star positions (vectors) whose elements in (kept) are true. The grid works best for searches of the given
+// radius (chord), a straight-line distance in units of the sphere's radius: cubes are twice that size,
+// so a search looks in no more than 8.
+
+static T3StarCubeGrid makeStarCubeGrid ( const std::vector<SSVector> &vectors, const std::vector<bool> &kept, double chord )
+{
+    T3StarCubeGrid grid ( chord * 2.0 );
+    for ( size_t i = 0; i < vectors.size(); i++ )
+        if ( kept[i] )
+            grid.add ( vectors, i );
+    return grid;
+}
+
 // Thins out stars to an even density over the sky. Goes through star unit vectors (vectors) in order,
 // brightest first, and keeps each star which is not closer than (separation) radians to any star already kept.
 // On input, (kept) has one element per star, true for stars which must be kept.
@@ -693,13 +618,13 @@ static std::vector<double> getFieldScales ( double min_fov, double max_fov, doub
 static void keepSeparatedStars ( const std::vector<SSVector> &vectors, double separation, std::vector<bool> &kept )
 {
     double chord = angleToChord ( separation );
-    T3StarGrid grid ( vectors, kept, chord );
+    T3StarCubeGrid grid = makeStarCubeGrid ( vectors, kept, chord );
 
     for ( size_t i = 0; i < vectors.size(); i++ )
-        if ( ! kept[i] && ! grid.search ( vectors[i], chord, nullptr ) )
+        if ( ! kept[i] && ! grid.search ( vectors, vectors[i], chord, nullptr ) )
         {
             kept[i] = true;
-            grid.add ( i );
+            grid.add ( vectors, i );
         }
 }
 
@@ -746,7 +671,7 @@ static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::
     double spacing = fov * opt.field_spacing;
     double ncircles = ceil ( 41253.0 / ( spacing * spacing ) );
 
-    T3StarGrid grid ( vectors, kept, chord );
+    T3StarCubeGrid grid = makeStarCubeGrid ( vectors, kept, chord );
 
     // Neighboring circles often make the same patterns. Remove duplicates whenever the number
     // of patterns doubles, so that they don't use too much memory.
@@ -764,7 +689,7 @@ static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::
         SSVector center ( r * cos ( lon ), r * sin ( lon ), z );
 
         indices.clear();
-        grid.search ( center, chord, &indices );
+        grid.search ( vectors, center, chord, &indices );
         std::sort ( indices.begin(), indices.end() );
         addFieldPatterns ( indices, opt.patterns_per_field, patterns );
 
@@ -944,6 +869,7 @@ bool T3Database::loadOptimized ( const std::string &filename, bool loadPatterns 
     // Allocate storage for stars, read stars.
     
     stars = std::vector<T3Star> ( nstars );
+    starCubes = T3StarCubeGrid();
     if ( fread ( &stars[0], sizeof ( stars[0] ), nstars, fp ) != nstars )
         goto end;
     
@@ -1614,108 +1540,59 @@ bool Tetra3::solveFromSources ( const std::vector<T3Source> &sources, float widt
     return false;
 }
 
-// Picture the celestial sphere contained inside a "rubik's cube" divided ino 256 mini-cubes on each side.
+// Picture the celestial sphere contained inside a "rubik's cube" divided into 256 mini-cubes on each side.
 // This has 256*256*256 mini-cubes, most of which will be empty. All stars on the celestial sphere will fall
-// within one cube or another. Given a star's XYZ coordinates on the celestial sphere, this function returns
-// the ID of the mini cube any star falls into. It maps that star's XYZ (which must be in the range -1 to +1)
-// onto an 8-bit integer value from 0 to 255, then bitwise-combines all three 8-bit integers to a single 24-bit
-// "cube ID", which is a hash value of the XYZ coordinates, and returns the cube ID.
-
-uint32_t xyzToCubeID ( double xyz[3] )
-{
-    uint32_t cube_id = 0;
-    for ( int k = 0; k < 3; k++ )
-    {
-        uint8_t c = 127.5 * ( xyz[k] + 1.0 );
-        cube_id |= c << ( k * 8 );
-    }
-    return cube_id;
-}
+// within one cube or another. This function sorts all stars in the database into those cubes, replacing any previous
+// index, so that getNearbyStarVectors() can search only cubes near the position of interest, instead of all stars.
+// Call it again after changing the stars in the database. Returns the number of cubes which contain stars.
 
 size_t T3Database::makeStarCubeIndex ( void )
 {
-    // For each star in the database, find the cube which that star's XYZ coordinates fall into,
-    // and add the star's index in the overall star array to the list of stars in that cube.
-    
-    for ( uint32_t i = 0; i < stars.size(); i++ )
-    {
-        T3Star &star = stars[i];
-        double xyz[3] = { star.xyz[0], star.xyz[1], star.xyz[2] };
-        uint32_t cube_id = xyzToCubeID ( xyz );
-        
-        if ( starCubes.count(cube_id) > 0 )
-        {
-            starCubes[cube_id].starindex.push_back(i);
-        }
-        else
-        {
-            T3StarCube cube = { cube_id, { i } };
-            starCubes[cube_id] = cube;
-        }
-    }
-    
-    return starCubes.size();
+    starCubes = T3StarCubeGrid ( 2.0 / 256.0 );
+    for ( size_t i = 0; i < stars.size(); i++ )
+        starCubes.add ( stars, i );
+    return starCubes.numCubes();
 }
+
+// Returns unit vectors to all stars in the database within an angular distance (radius), in radians, of the unit
+// vector (vector), in the order they are stored. Results are the same with or without a star cube index.
 
 std::vector<SSVector> T3Database::getNearbyStarVectors ( const SSVector &vector, double radius )
 {
     double cosrad = cos ( radius );
     std::vector<SSVector> nearby_star_vectors;
 
-    // If we don't have a star cube index, we brute-force-search through all stars to find all
-    // stars within the given radius (in radians) of the specific vector.
-    
-    if ( starCubes.size() == 0 )
+    // Adds the star at index (i) to the results if it is within the search radius.
+
+    auto addIfNearby = [&] ( size_t i )
+    {
+        const T3Star &star = stars[i];
+        SSVector star_vector ( star.xyz[0], star.xyz[1], star.xyz[2] );
+        if ( star_vector.dotProduct ( vector ) > cosrad )
+            nearby_star_vectors.push_back ( star_vector );
+    };
+
+    // Search slightly too far with the star cube index, because single-precision star positions
+    // are not exactly unit vectors. The test above makes the final decision.
+
+    double chord = angleToChord ( std::min ( radius, M_PI ) ) + 1.0e-5;
+
+    // If we don't have a star cube index, brute-force-search through all stars. Also do this for wide searches:
+    // looking up a cube takes much longer than testing a star, so searching many cubes is slower than testing all stars.
+
+    if ( starCubes.empty() || starCubes.numSearchCubes ( vector, chord ) > stars.size() / 16 )
     {
         for ( size_t i = 0; i < stars.size(); i++ )
-        {
-            const T3Star &star = stars[i];
-            SSVector star_vector ( star.xyz[0], star.xyz[1], star.xyz[2] );
-            if ( star_vector.dotProduct ( vector ) > cosrad )
-                nearby_star_vectors.push_back ( star_vector );
-        }
-        
+            addIfNearby ( i );
         return nearby_star_vectors;
     }
-    
-    // If we do have a star cube index, use it!  Find the bounding box of the XYZ region of space
-    // that contains the sphere, centered on the search position vector, with the specifed radius.
-    
-    double xmin = clamp ( vector.x - radius, -1.0, 1.0 );
-    double xmax = clamp ( vector.x + radius, -1.0, 1.0 );
-    double ymin = clamp ( vector.y - radius, -1.0, 1.0 );
-    double ymax = clamp ( vector.y + radius, -1.0, 1.0 );
-    double zmin = clamp ( vector.z - radius, -1.0, 1.0 );
-    double zmax = clamp ( vector.z + radius, -1.0, 1.0 );
 
-    // Step through that XYZ space, one cube diameter at at time.
-    
-    double step = 1.0 / 127.5;
-    for ( double x = xmin; x < xmax; x += step )
-        for ( double y = ymin; y < ymax; y += step )
-            for ( double z = zmin; z < zmax; z += step )
-            {
-                // For each cube, compute the cube ID.
-                
-                double xyz[3] = { x, y, z };
-                uint32_t cube_id = xyzToCubeID ( xyz );
+    // Otherwise, test only the stars found with the index. Sort them into the order they are stored in the database.
 
-                // If there are stars in that cube, test each star to see if it is within
-                // the angular radius of the search center vector. If so, add the star's
-                // XYZ coordinates to the list of nearby star vectors.
-                
-                if ( starCubes.count(cube_id) > 0 )
-                {
-                    T3StarCube &cube = starCubes[cube_id];
-                    for ( const uint32_t i : cube.starindex )
-                    {
-                        const T3Star &star = stars[i];
-                        SSVector star_vector ( star.xyz[0], star.xyz[1], star.xyz[2] );
-                        if ( star_vector.dotProduct ( vector ) > cosrad )
-                            nearby_star_vectors.push_back ( star_vector );
-                    }
-                }
-            }
-
+    std::vector<uint32_t> found;
+    starCubes.search ( stars, vector, chord, &found );
+    std::sort ( found.begin(), found.end() );
+    for ( uint32_t i : found )
+        addIfNearby ( i );
     return nearby_star_vectors;
 }

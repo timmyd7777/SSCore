@@ -10,6 +10,7 @@
 #include <fstream>
 #include <vector>
 #include <set>
+#include <unordered_map>
 #include <algorithm>
 #include <iterator>
 #include <cmath>
@@ -191,10 +192,122 @@ struct T3GenerateOptions
     float range_dec[2] = { -90.0, 90.0 };   // Range of J2000 declination (min,max) in degrees, -90 to +90.
 };
 
-struct T3StarCube
+// Sorts stars into a three-dimensional grid of cubes, for quickly finding stars near any position on the celestial sphere.
+// The sphere has a radius of 1, and the grid covers coordinates from -1 to +1 on the X, Y, and Z axes. Only cubes containing
+// stars use memory, so cubes can be small. The grid stores only star indices, not positions, so every search must be given
+// the same vector of stars that was used to build the grid. Used by both the plate solver and the database generator.
+
+class T3StarCubeGrid
 {
-    uint32_t id = 0;
-    std::vector<uint32_t> starindex;
+private:
+    double _cube_size;                                  // width of each cube, in units of the sphere's radius
+    std::unordered_map<uint64_t,uint32_t> _first;       // maps cube ID to index of star most recently added to that cube
+    std::vector<uint32_t> _next;                        // for each star, index of star previously added to same cube, or kNone if none
+
+    static constexpr uint32_t kNone = 0xFFFFFFFF;       // marks the end of a cube's list of stars
+
+    // Range of cube numbers along each axis, inclusive.
+
+    struct Box
+    {
+        int64_t min[3];     // lowest cube numbers along X, Y, Z
+        int64_t max[3];     // highest cube numbers along X, Y, Z
+    };
+
+    // Return the position of a star (s) stored as either a double- or single-precision vector.
+
+    static const SSVector &position ( const SSVector &s ) { return s; }
+    static SSVector position ( const T3Star &s ) { return SSVector ( s.xyz[0], s.xyz[1], s.xyz[2] ); }
+
+    // Returns the cube number along one axis which contains the coordinate (x).
+    // Limits (x) to the range -1 to +1, because cubes outside the sphere are always empty.
+
+    int64_t cubeNumber ( double x ) const { return floor ( ( std::min ( std::max ( x, -1.0 ), 1.0 ) + 1.0 ) / _cube_size ); }
+
+    // Combines cube numbers along the three axes (i,j,k) into a single cube ID.
+
+    static uint64_t cubeID ( int64_t i, int64_t j, int64_t k ) { return ( (uint64_t) i << 42 ) | ( (uint64_t) j << 21 ) | (uint64_t) k; }
+
+    // Returns the box of cubes which encloses everything within the straight-line distance (chord) of (center).
+
+    Box getBox ( const SSVector &center, double chord ) const
+    {
+        return { { cubeNumber ( center.x - chord ), cubeNumber ( center.y - chord ), cubeNumber ( center.z - chord ) },
+                 { cubeNumber ( center.x + chord ), cubeNumber ( center.y + chord ), cubeNumber ( center.z + chord ) } };
+    }
+
+public:
+
+    // Creates an empty grid of cubes with the given width (cube_size), in units of the sphere's radius.
+    // Searches are fastest when cubes are about as wide as the search. Cube numbers must fit in 21 bits,
+    // so cubes can't be smaller than 0.00001.
+
+    T3StarCubeGrid ( double cube_size = 2.0 / 256.0 ) { _cube_size = std::max ( cube_size, 1.0e-5 ); }
+
+    bool empty ( void ) const { return _first.empty(); }        // returns true if grid contains no stars
+    size_t numCubes ( void ) const { return _first.size(); }    // returns number of cubes which contain stars
+
+    // Adds the star at (index) in the vector of all stars (stars). Each star must be added only once.
+
+    template <typename Star> void add ( const std::vector<Star> &stars, uint32_t index )
+    {
+        if ( index >= _next.size() )
+            _next.resize ( stars.size(), kNone );
+
+        const SSVector &v = position ( stars[index] );
+        auto result = _first.insert ( { cubeID ( cubeNumber ( v.x ), cubeNumber ( v.y ), cubeNumber ( v.z ) ), index } );
+        if ( ! result.second )
+        {
+            _next[index] = result.first->second;
+            result.first->second = index;
+        }
+    }
+
+    // Returns the number of cubes which must be examined to find all stars
+    // within the straight-line distance (chord) of the unit vector (center).
+
+    double numSearchCubes ( const SSVector &center, double chord ) const
+    {
+        Box box = getBox ( center, chord );
+        double n = 1.0;
+        for ( int i = 0; i < 3; i++ )
+            n *= box.max[i] - box.min[i] + 1;
+        return n;
+    }
+
+    // Finds stars in the grid closer to the unit vector (center) than the straight-line distance (chord).
+    // The vector of all stars (stars) must be the one used to build the grid.
+    // Appends star indices to (found) in no particular order. If (found) is null, stops at the first star.
+    // Returns true if there are any such stars, or false if none.
+
+    template <typename Star> bool search ( const std::vector<Star> &stars, const SSVector &center, double chord, std::vector<uint32_t> *found ) const
+    {
+        bool any = false;
+        Box box = getBox ( center, chord );
+        for ( int64_t i = box.min[0]; i <= box.max[0]; i++ )
+            for ( int64_t j = box.min[1]; j <= box.max[1]; j++ )
+                for ( int64_t k = box.min[2]; k <= box.max[2]; k++ )
+                {
+                    auto cube = _first.find ( cubeID ( i, j, k ) );
+                    if ( cube == _first.end() )
+                        continue;
+
+                    for ( uint32_t index = cube->second; index != kNone; index = _next[index] )
+                    {
+                        const SSVector &v = position ( stars[index] );
+                        double dx = v.x - center.x, dy = v.y - center.y, dz = v.z - center.z;
+                        if ( dx * dx + dy * dy + dz * dz >= chord * chord )
+                            continue;
+
+                        any = true;
+                        if ( found == nullptr )
+                            return true;
+                        found->push_back ( index );
+                    }
+                }
+
+        return any;
+    }
 };
 
 // Owns the open pattern file of an on-demand T3Database, and closes it on destruction.
@@ -237,7 +350,7 @@ private:
     
     T3File fp;                          // pattern file, NULL if patterns are loaded into RAM.
     std::vector<T3Star> stars;          // vector of stars
-    std::map<uint32_t,T3StarCube> starCubes;  // index to stars, sorted by their XYZ coordinates into cubes for fast retrieval by position
+    T3StarCubeGrid starCubes;           // index to stars by position, for fast searches; empty unless makeStarCubeIndex() was called.
     std::vector<T3Pattern> patterns;    // vector of patterns loaded into RAM, empty if fp is valid.
     std::vector<uint32_t> patindex;     // 1-based index to valid patterns in patvec; zeros indicate empty patterns
     size_t pattern_offset = 0;          // offset to first pattern in pattern file, in bytes from start of file
@@ -270,7 +383,7 @@ public:
     
     void newPatterns ( size_t max_patterns );
     void addPattern ( const T3Pattern &p );
-    void addStar ( const T3Star &s ) { stars.push_back ( s ); }
+    void addStar ( const T3Star &s ) { stars.push_back ( s ); starCubes = T3StarCubeGrid(); }
     
     size_t numPatterns ( void );
     size_t numStars ( void ) { return stars.size(); }
