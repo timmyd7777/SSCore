@@ -182,14 +182,16 @@ int main ( int argc, const char *argv[] )
         return -1;
     }
     
-    // Load database, or generate it if there isn't one we can load.
+    // Load database, or generate it if there isn't one we can load. If loading fails,
+    // the Tetra3 object still contains an empty database, which we generate into.
     
     string csvPath = string ( argv[1] ) + "/Stars/Brightest.csv";
     string dbPath = string ( argv[2] ) + "/Tetra3.dat";
-    T3Database db;
-    if ( ! db.loadOptimized ( dbPath ) && ! generateDatabase ( csvPath, dbPath, db ) )
+    Tetra3 t3;
+    if ( ! t3.loadOptimizedDatabase ( dbPath ) && ! generateDatabase ( csvPath, dbPath, t3.getDatabase ( 0 ) ) )
         return -2;
     
+    T3Database &db = t3.getDatabase ( 0 );
     cout << "Using Tetra3 database with " << db.numPatterns() << " patterns and " << db.numStars() << " stars\n";
     
     // Initialize solver options
@@ -206,21 +208,20 @@ int main ( int argc, const char *argv[] )
     
     // Solve image with a good estimate of its field of view.
     
-    Tetra3 t3;
     T3Results results;
-    bool solved = t3.solveFromSources ( db, sources, kImageWidth, kImageHeight, opts, results );
+    bool solved = t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results );
     printResults ( "estimated", solved, results );
     if ( ! solved )
         return -3;
     
-    // Solve image again with an unknown field of view, using the method which tries every loaded database.
+    // Solve image again with an unknown field of view.
     // Both solutions must have nearly the same center.
     
     opts.fov_estimate = 0.0;
     opts.fov_max_error = 0.0;
     
     T3Results results2;
-    solved = t3.loadOptimizedDatabase ( dbPath ) && t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results2 );
+    solved = t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results2 );
     printResults ( "unknown", solved, results2 );
     if ( ! solved )
         return -4;
