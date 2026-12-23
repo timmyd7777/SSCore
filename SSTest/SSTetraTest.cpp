@@ -322,9 +322,10 @@ static bool testUnlimitedPatterns ( const vector<SSStar> &stars )
 }
 
 // Tests that the generator applies right ascension and declination limits, including an RA range which crosses 0h,
-// and proper motion, using catalog stars (stars). Returns true if successful or false on failure.
+// and proper motion, using catalog stars (stars). Also tests that a database's stars and metadata are the same
+// after saving it to a temporary file (path) and reloading it. Returns true if successful or false on failure.
 
-static bool testRangeAndEpoch ( const vector<SSStar> &stars )
+static bool testRangeAndEpoch ( const vector<SSStar> &stars, const string &path )
 {
     // Every star must be inside the limits.
     
@@ -334,6 +335,7 @@ static bool testRangeAndEpoch ( const vector<SSStar> &stars )
     gopts.range_ra[1] = 30.0;
     gopts.range_dec[0] = -20.0;
     gopts.range_dec[1] = 40.0;
+    gopts.epoch = 2025.5;
     
     T3Database db;
     bool inside = db.generate ( stars, gopts ), before = false, after = false;
@@ -346,6 +348,23 @@ static bool testRangeAndEpoch ( const vector<SSStar> &stars )
         after = after || ra > 0.0;
     }
     bool passed = report ( "RA range crossing 0h, and Dec range", inside && before && after );
+
+    // Save and reload database. All metadata must be the same, as must all stars, which are sorted by magnitude.
+
+    T3Database db2;
+    bool same = db.saveOptimized ( path ) && db2.loadOptimized ( path );
+    same = same && db2.numPatterns() == db.numPatterns() && db2.numStars() == db.numStars();
+    same = same && db2.pattern_size == db.pattern_size && db2.pattern_bins == db.pattern_bins && db2.pattern_max_error == db.pattern_max_error;
+    same = same && db2.max_fov == gopts.max_fov && db2.min_fov == db.min_fov && db2.star_max_magnitude == gopts.star_max_magnitude;
+    same = same && db2.pattern_stars_per_fov == gopts.pattern_stars_per_fov && db2.verification_stars_per_fov == gopts.verification_stars_per_fov;
+    same = same && db2.epoch == gopts.epoch && equal ( gopts.range_ra, gopts.range_ra + 2, db2.range_ra ) && equal ( gopts.range_dec, gopts.range_dec + 2, db2.range_dec );
+    for ( size_t i = 0; same && i < db.numStars(); i++ )
+    {
+        T3Star s1 = db.getStar ( i ), s2 = db2.getStar ( i );
+        same = equal ( s1.xyz, s1.xyz + 3, s2.xyz ) && s1.mag == s2.mag && s2.mag <= gopts.star_max_magnitude;
+        same = same && ( i == 0 || s2.mag >= db2.getStar ( i - 1 ).mag );
+    }
+    passed = report ( "stars and metadata same after saving and reloading", same ) && passed;
 
     // Make four stars near the vernal equinox; the brightest moves north by 0.001 radian per year.
     
@@ -434,7 +453,7 @@ int main ( int argc, const char *argv[] )
         passed = testGenerator ( stars, tempPath, opts ) && passed;
         passed = testStarCubeGrid ( stars ) && passed;
         passed = testUnlimitedPatterns ( stars ) && passed;
-        passed = testRangeAndEpoch ( stars ) && passed;
+        passed = testRangeAndEpoch ( stars, tempPath ) && passed;
     }
     else
         cout << "No star catalog; skipped database generator tests.\n";

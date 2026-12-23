@@ -376,7 +376,7 @@ bool T3Database::loadFromNumPy ( const std::string &path )
         //s.ra = star_data[0];
         //s.dec = star_data[1];
         memcpy ( s.xyz, star_data + 2, sizeof (float) * 3 );
-        //s.mag = star_data[5];
+        s.mag = star_data[5];
         star_data += 6;
     }
 
@@ -458,6 +458,12 @@ void T3Database::combineDatabase ( const T3Database &other )
         range_dec[0] = other.range_dec[0];
     if ( other.range_dec[1] > range_dec[1] )
         range_dec[1] = other.range_dec[1];
+    
+    // If star positions in the databases have different epochs, there is no single epoch for the combination.
+    if ( stars.empty() )
+        epoch = other.epoch;
+    else if ( epoch != other.epoch )
+        epoch = 0.0;
     
     // Add stars from other database
     int ssize = stars.size();
@@ -616,12 +622,12 @@ static bool validOptions ( const T3GenerateOptions &opt )
 }
 
 // Selects catalog stars (stars) which meet the magnitude, right ascension, and declination limits in
-// the generator options (opt). Returns their J2000 positions at the requested epoch, brightest first.
+// the generator options (opt). Returns their J2000 positions at the requested epoch and magnitudes, brightest first.
 // Stars of equal magnitude stay in catalog order, so results are repeatable.
 
 static std::vector<T3Star> selectCatalogStars ( const std::vector<SSStar> &stars, const T3GenerateOptions &opt )
 {
-    std::vector<std::pair<float,T3Star>> selected;
+    std::vector<T3Star> selected;
     for ( const SSStar &star : stars )
     {
         // Skip stars with invalid positions, and stars which are too faint or have no known magnitude.
@@ -648,16 +654,11 @@ static std::vector<T3Star> selectCatalogStars ( const std::vector<SSStar> &stars
         if ( dec < opt.range_dec[0] || dec > opt.range_dec[1] )
             continue;
 
-        selected.push_back ( { mag, T3Star ( position ) } );
+        selected.push_back ( T3Star ( position, mag ) );
     }
 
-    std::stable_sort ( selected.begin(), selected.end(),
-        [] ( const std::pair<float,T3Star> &a, const std::pair<float,T3Star> &b ) { return a.first < b.first; } );
-
-    std::vector<T3Star> sorted;
-    for ( const std::pair<float,T3Star> &star : selected )
-        sorted.push_back ( star.second );
-    return sorted;
+    std::stable_sort ( selected.begin(), selected.end(), [] ( const T3Star &a, const T3Star &b ) { return a.mag < b.mag; } );
+    return selected;
 }
 
 // Returns the field scales, in degrees, at which to make patterns for fields of view
@@ -846,6 +847,7 @@ bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3Generate
     pattern_stars_per_fov = options.pattern_stars_per_fov;
     verification_stars_per_fov = options.verification_stars_per_fov;
     star_max_magnitude = options.star_max_magnitude;
+    epoch = options.epoch;
     std::copy ( options.range_ra, options.range_ra + 2, range_ra );
     std::copy ( options.range_dec, options.range_dec + 2, range_dec );
 
@@ -897,7 +899,7 @@ void T3Database::optimize ( void )
 // Reads optimized version of Tetra3 database from binary data file at path (filename).
 // Returns true if successful or false on failure.
 
-static const char *tetra3_db_tag = "Tetra3DB";  // no more than 8 characters!
+static const char *tetra3_db_tag = "Tetra3D2";  // no more than 8 characters! Change this whenever the file format changes.
 
 bool T3Database::loadOptimized ( const std::string &filename )
 {
@@ -909,7 +911,7 @@ bool T3Database::loadOptimized ( const std::string &filename )
     if ( fp == NULL )
         return false;
     
-    // Read and validate "Tetra3DB" tag
+    // Read and validate file format tag
     
     char tag[8] = { 0 };
     if ( fread ( &tag, 8, 1, fp ) != 1 || strncmp ( tag, tetra3_db_tag, 8 ) != 0 )
@@ -948,6 +950,15 @@ bool T3Database::loadOptimized ( const std::string &filename )
         goto end;
 
     if ( fread ( &star_max_magnitude, sizeof ( star_max_magnitude ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fread ( &epoch, sizeof ( epoch ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fread ( range_ra, sizeof ( range_ra ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fread ( range_dec, sizeof ( range_dec ), 1, fp ) != 1 )
         goto end;
 
     // Allocate storage for stars, read stars.
@@ -989,7 +1000,7 @@ bool T3Database::saveOptimized ( const std::string &filename )
     if ( fp == NULL )
         return false;
     
-    // Write "Tetra3DB" tag
+    // Write file format tag
     
     if ( fwrite ( tetra3_db_tag, 8, 1, fp ) != 1 ) {
         fclose ( fp );
@@ -1033,6 +1044,15 @@ bool T3Database::saveOptimized ( const std::string &filename )
         goto end;
 
     if ( fwrite ( &star_max_magnitude, sizeof ( star_max_magnitude ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fwrite ( &epoch, sizeof ( epoch ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fwrite ( range_ra, sizeof ( range_ra ), 1, fp ) != 1 )
+        goto end;
+
+    if ( fwrite ( range_dec, sizeof ( range_dec ), 1, fp ) != 1 )
         goto end;
 
     // Write stars and patterns

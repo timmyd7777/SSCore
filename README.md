@@ -83,7 +83,7 @@ if ( db.generate ( stars, options ) )
     db.saveOptimized ( "Tetra3.t3db" );
 ```
 
-For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, `pattern_max_error` 0.002, and `pattern_stars_per_fov` 20. That makes 2.2 million patterns in a 72 MB file.
+For images about 1.25 degrees wide, using stars to magnitude 12, we got good results with `max_fov` 1.0, `star_max_magnitude` 12, `pattern_max_error` 0.002, and `pattern_stars_per_fov` 20. That makes 2.2 million patterns in a 76 MB file.
 
 The original [Tetra algorithm](https://digitalcommons.usu.edu/cgi/viewcontent.cgi?article=3655&context=smallsat) was developed by Julian Brown et. al. at MIT. The [code repository](https://github.com/brownj4/Tetra) developed by the original authors contains a C version, but that does not compile or run correctly.
 
@@ -150,4 +150,4 @@ Version History
 - **Version 2.11** - 18 Aug 2026: Added Comets.csv and Asteroids-13.csv file with data for ~4200 comets and ~20000 asteroids to H mag 13 from JPL and the MPC. Reorganized asteroid and comet data; added CSV column headers.
 - **Version 2.2** - 25 Nov 2026: Added GCAT satellite data; corrected penumbra calculation and ellipsoidal planet surface visibility; added JUPOS GRS longitude 1964-2027 CSV data; fixed HTM region multithreaded loading and memory leak. Tetra3 plate solver accepts multiple databases and has slightly improved accuracy; add SSCoordinates airmass calculation.
 - **Version 2.3** - 15 Dec 2026: Added SSTour for generating an observing schedule customized for a particular night and location, and SSTime::getLocalNoon(). Added SSContour for reading nebula contours. Added Melotte, Cederblad, and Trumpler catalog identifiers; fixed Sh2 and other identifier parsing bugs; added more NGC/IC object names. Improved WDS double star matching; fixed Fomalhaut in nearby-star data. Fixed Windows file path handling.
-- **Version 2.31** - 23 Dec 2026: Added a pattern database generator to the Tetra3 plate solver. Fixed solving with an unknown field of view. Tetra3 databases are now always loaded into RAM; removed the option to read patterns from the file on demand.
+- **Version 2.31** - 23 Dec 2026: Added a pattern database generator to the Tetra3 plate solver. Fixed solving with an unknown field of view. Tetra3 databases are now always loaded into RAM; removed the option to read patterns from the file on demand. The native Tetra3 file format now stores star magnitudes, epoch, and RA/Dec range; native files made by earlier versions must be regenerated.

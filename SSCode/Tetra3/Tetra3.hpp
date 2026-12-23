@@ -24,23 +24,26 @@ typedef std::vector<int> T3HashCode;
 #pragma pack ( push, 1 )
 
 // Defines a catalog star in the database, used in a pattern, or for verification.
-// Commented-out fields are not used in the solver, only for database generation.
+// Magnitude is not used in the solver, only for database generation.
 
 struct T3Star
 {
     float xyz[3];     // (ra,dec) converted to rectangular (cartesian) coordinates
+    float mag;        // visual magnitude; infinite if unknown
     
     T3Star ( void )
     {
         xyz[0] = xyz[1] = xyz[2] = 0.0;
+        mag = INFINITY;
     }
     
-    T3Star ( const SSVector &v )
+    T3Star ( const SSVector &v, float m = INFINITY )
     {
         xyz[0] = v.x; xyz[1] = v.y; xyz[2] = v.z;
+        mag = m;
     }
     
-    T3Star ( double ra, double dec ) : T3Star ( SSVector ( SSSpherical ( ra, dec ) ) ) { }
+    T3Star ( double ra, double dec, float m = INFINITY ) : T3Star ( SSVector ( SSSpherical ( ra, dec ) ), m ) { }
     
     SSVector toVector ( void ) const { return SSVector ( xyz[0], xyz[1], xyz[2] ); }    // returns star's position as a double-precision vector
 };
@@ -261,6 +264,7 @@ public:
     float star_max_magnitude = 0.0;     // Dimmest apparent magnitude of stars in database. Default 7.
     bool simplify_pattern = false;      // If set to true, the patterns generated have maximum size of FOV/2 from the centre star, and will be generated much faster.
                                         // If set to false (the default) the maximum separation of all stars in the pattern is FOV.
+    double epoch = 0.0;                 // Julian year of star positions, including proper motion; zero if unknown.
     float range_ra[2] = { 0.0 };        // only stars within the given right ascension range (min_ra, max_ra) in degrees (0 to 360) will be kept in the database.
     float range_dec[2] = { 0.0 };       // only stars within the give declination range (min_dec, max_dec) in degrees (-90 to 90)will be kept in the database.
 
