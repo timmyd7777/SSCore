@@ -257,8 +257,7 @@ public:
     int pattern_stars_per_fov = 0;      // Number of stars used for pattern matching in each region of size 'max_fov'. Default 10.
     int verification_stars_per_fov = 0; // Number of stars used for verification of the solution in each region of size 'max_fov'. Default 30.
     float star_max_magnitude = 0.0;     // Dimmest apparent magnitude of stars in database. Default 7.
-    bool simplify_pattern = false;      // If set to true, the patterns generated have maximum
-                                        // size of FOV/2 from the centre star, and will be generated much faster.
+    bool simplify_pattern = false;      // If set to true, the patterns generated have maximum size of FOV/2 from the centre star, and will be generated much faster.
                                         // If set to false (the default) the maximum separation of all stars in the pattern is FOV.
     float range_ra[2] = { 0.0 };        // only stars within the given right ascension range (min_ra, max_ra) in degrees (0 to 360) will be kept in the database.
     float range_dec[2] = { 0.0 };       // only stars within the give declination range (min_dec, max_dec) in degrees (-90 to 90)will be kept in the database.

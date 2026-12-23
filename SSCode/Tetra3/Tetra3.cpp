@@ -604,7 +604,6 @@ static double angleToChord ( double angle )
 }
 
 // Returns true if database generator options (opt) are valid, or false if not.
-// Comparisons are written so that they are false, and thus invalid, for NAN.
 
 static bool validOptions ( const T3GenerateOptions &opt )
 {
@@ -667,10 +666,14 @@ static std::vector<SSVector> selectCatalogStars ( const std::vector<SSStar> &sta
 
 // Returns the field scales, in degrees, at which to make patterns for fields of view
 // from (min_fov) to (max_fov) degrees. The ratio between neighboring scales is no larger
-// than (step). If the range is narrow, returns only (max_fov).
+// than (step). If the ratio is narrower than sqrt(step), returns only (max_fov).
 
 static std::vector<double> getFieldScales ( double min_fov, double max_fov, double step )
 {
+    // Each scale solves fields within a factor of about sqrt ( step ) of its own size,
+    // so if the whole range is narrower than that, returns only (max_fov).
+    // This is the same test ESA's original python code uses.
+
     double ratio = max_fov / min_fov;
     if ( ratio < sqrt ( step ) )
         return { max_fov };
@@ -775,10 +778,9 @@ static void addScalePatterns ( const std::vector<SSVector> &vectors, const std::
 
 // Generates a pattern database from the catalog stars (catalog), using the generator options (options).
 // Replaces any previous contents of this database. Star selection follows ESA's Python version of Tetra3,
-// but patterns are made from only the brightest stars in overlapping circles on the sky, not from
-// all combinations of neighboring stars, so the database is much smaller.
-// Returns true if successful. Returns false, leaving the database empty, if options are invalid
-// or if no patterns can be made.
+// but patterns are made from only the brightest stars in overlapping circles on the sky,
+// not from all combinations of neighboring stars, so the database is much smaller.
+// Returns true if successful. Returns false if options are invalid or if no patterns can be made.
 
 bool T3Database::generate ( const std::vector<SSStar> &catalog, const T3GenerateOptions &options )
 {
