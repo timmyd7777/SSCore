@@ -244,7 +244,7 @@ private:
     static constexpr unsigned int _PATTERN_MULT = 2;
     
     std::vector<T3Star> stars;          // vector of stars
-    T3StarCubeGrid starCubes;           // index to stars by position, for fast searches; empty unless makeStarCubeIndex() was called.
+    T3StarCubeGrid starCubes;           // index to stars by position, for fast searches; made by makeStarCubeIndex(), cleared by addStar().
     std::vector<T3Pattern> patterns;    // vector of patterns
     std::vector<uint32_t> patindex;     // 1-based index to valid patterns in patvec; zeros indicate empty patterns
     bool loaded = false;                // true when database has been completely and successfully loaded.
