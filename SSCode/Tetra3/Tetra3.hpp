@@ -249,6 +249,8 @@ private:
     std::vector<uint32_t> patindex;     // 1-based index to valid patterns in patvec; zeros indicate empty patterns
     bool loaded = false;                // true when database has been completely and successfully loaded.
     
+    size_t makeStarCubeIndex ( void );
+
 public:
 
     int pattern_size = 0;               // Number of stars in each pattern.
@@ -287,7 +289,6 @@ public:
     T3PatternVectors getStarPatternVectors ( const T3Pattern &pattern );
     size_t getStarPatternVectors ( const std::vector<T3Pattern> &patterns, std::vector<T3PatternVectors> &pattern_vectors );
     
-    size_t makeStarCubeIndex ( void );
     std::vector<SSVector> getNearbyStarVectors ( const SSVector &vector, double radius );
 };
 

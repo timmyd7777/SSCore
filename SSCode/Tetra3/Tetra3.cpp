@@ -360,6 +360,9 @@ void T3Database::combineDatabase ( const T3Database &other )
             pat.stars[s] += ssize;
         addPattern ( pat );
     }
+    
+    // Adding stars cleared the star index, so make it again.
+    makeStarCubeIndex();
 }
 
 // Creates an empty grid of cubes with the given width (cube_size), in units of the sphere's radius.
@@ -1494,8 +1497,8 @@ bool Tetra3::solveFromSources ( const std::vector<T3Source> &sources, float widt
 // This has 256*256*256 mini-cubes, most of which will be empty. All stars on the celestial sphere will fall
 // within one cube or another. This function sorts all stars in the database into those cubes, replacing any previous
 // index, so that getNearbyStarVectors() can search only cubes near the position of interest, instead of all stars.
-// Loading or generating a database calls this automatically. Call it again after adding stars with addStar()
-// or combineDatabase(), which clear the index. Returns the number of cubes which contain stars.
+// Loading, generating, or combining databases calls this. Adding a star with addStar() clears the index,
+// and searches then test all stars. Returns the number of cubes which contain stars.
 
 size_t T3Database::makeStarCubeIndex ( void )
 {
