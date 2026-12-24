@@ -1093,7 +1093,8 @@ bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sou
         return false;
     
     // If no FoV estimate provided, sweep over the database FoV range from widest to narrowest,
-    // reducing 20% each step. Try solving at each FoV estimate with 10% allowable FoV error.
+    // reducing 10% each step. Try solving at each FoV estimate with 10% allowable FoV error,
+    // so there are no gaps between steps, and the last one always reaches the minimum FoV.
     // Choose the solution (if any) with the lowest false-match probability.
     
     if ( args.fov_estimate == 0.0 )
@@ -1103,7 +1104,7 @@ bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sou
         results.prob = 1.0;
 
         std::chrono::time_point t0_solve = std::chrono::high_resolution_clock::now();
-        for ( float fov = db.max_fov; fov >= db.min_fov; fov *= 0.8 )
+        for ( float fov = db.max_fov; fov >= db.min_fov; fov *= 0.9 )
         {
             opts.fov_estimate = fov;
             opts.fov_max_error = fov * 0.1;
