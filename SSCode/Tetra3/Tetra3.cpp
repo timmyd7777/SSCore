@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "Tetra3.hpp"
+#include "SSUtilities.hpp"
 #include "svdcmp.h"
 
 // Calculates the binomial cumulative distribution function (CDF) using the formula:
@@ -164,6 +165,40 @@ T3Source T3Source::deproject ( const SSVector &v, float fov, float width, float 
     float x = img_center[0] - ( v.y / v.x ) / scale_factor;
     float y = img_center[1] - ( v.z / v.x ) / scale_factor;
     return T3Source ( x, y );
+}
+
+// Return the semi-major and semi-minor axes of a source, in pixels, calculated from its variances.
+// These are the axes of a uniformly bright ellipse with the same variances as the source, and are twice the
+// standard deviation of its brightness along each axis. Both are zero if the variances are unknown.
+
+float T3Source::majorAxis ( void ) const
+{
+    double root = hypot ( (double) xx - yy, 2.0 * xy );
+    return sqrt ( 2.0 * ( (double) xx + yy + root ) );
+}
+
+float T3Source::minorAxis ( void ) const
+{
+    double root = hypot ( (double) xx - yy, 2.0 * xy );
+    return sqrt ( 2.0 * std::max ( 0.0, (double) xx + yy - root ) );
+}
+
+// Returns the ratio of a source's major axis to its minor axis. This is 1 for a circular source, and larger for longer ones.
+// A straight line has no minor axis, so its ratio is limited to a very large value instead of infinity.
+// Returns zero for a single pixel, which has no axes, or if the variances are unknown.
+
+float T3Source::axisRatio ( void ) const
+{
+    return majorAxis() / std::max ( minorAxis(), 1.0e-9f );
+}
+
+// Returns the direction of a source's major axis, in radians from -pi/2 to +pi/2, from the image's +x axis toward its +y axis.
+// Since +y is down, positive angles are clockwise as seen on screen. Opposite directions along the axis are equivalent.
+// This is meaningless for sources which are nearly circular; check axisRatio() first.
+
+float T3Source::orientation ( void ) const
+{
+    return 0.5 * atan2 ( 2.0 * xy, (double) xx - yy );
 }
 
 bool T3Results::imageXYtoRADec ( float x, float y, float width, float height, double &ra, double &dec )
@@ -995,7 +1030,7 @@ std::vector<T3Pattern> Tetra3::generatePatternsFromCentroids ( const std::vector
     if ( star_centroids.size() < pattern_size || pattern_size < 3)
         return patterns;
     
-    int pattern_indices[pattern_size + 2];
+    std::vector<int> pattern_indices ( pattern_size + 2 );
     pattern_indices[0] = -1;
     for (unsigned int i = 1; i <= pattern_size; ++i) {
         pattern_indices[i] = i - 1;
@@ -1548,4 +1583,539 @@ std::vector<SSVector> T3Database::getNearbyStarVectors ( const SSVector &vector,
     for ( uint32_t i : found )
         addIfNearby ( i );
     return nearby_star_vectors;
+}
+
+// Copies the part of an image to be searched for sources into (output), converting to floating point grayscale,
+// and adding squares of pixels together if downsampling. The part of the image to copy starts at column (left)
+// and row (top), and contains (width) x (height) output pixels, each of (downsample) x (downsample) input pixels.
+// T is the input image pixel data type: int8_t, uint8_t, int16_t, uint16_t, int32_t, uint32_t, float, or double.
+
+template <typename T>
+static void convertImage ( const T3Image &image, int left, int top, int width, int height, int downsample, std::vector<float> &output )
+{
+    size_t row_bytes = image.row_bytes ? image.row_bytes : sizeof ( T ) * image.channels * image.width;
+    std::vector<double> sums ( width );
+    output.resize ( (size_t) width * height );
+
+    // Returns grayscale value of an input pixel, with the same color weights as tetra3.py.
+    // Converts to single precision first, as it does.
+
+    auto gray = [&] ( const T *p ) -> float
+    {
+        return image.channels < 3 ? (float) p[0] : (float) p[0] * 0.299f + (float) p[1] * 0.587f + (float) p[2] * 0.114f;
+    };
+
+    for ( int y = 0; y < height; y++ )
+    {
+        float *out = &output[ (size_t) y * width ];
+        std::fill ( sums.begin(), sums.end(), 0.0 );
+        for ( int j = 0; j < downsample; j++ )
+        {
+            size_t row = (size_t) top + (size_t) y * downsample + j;
+            const T *in = (const T *) ( (const char *) image.pixels + row * row_bytes ) + (size_t) left * image.channels;
+            if ( downsample == 1 )
+            {
+                for ( int x = 0; x < width; x++, in += image.channels )
+                    out[x] = gray ( in );
+                continue;
+            }
+
+            for ( int x = 0; x < width; x++ )
+                for ( int i = 0; i < downsample; i++, in += image.channels )
+                    sums[x] += gray ( in );
+        }
+
+        if ( downsample > 1 )
+            for ( int x = 0; x < width; x++ )
+                out[x] = sums[x];
+    }
+}
+
+// Replaces each pixel in an image with the mean of a square box (size) pixels wide around it; size must be odd.
+// Beyond its edges, the image is reflected, so (a b c d) becomes (... b a a b c d d c ...), like SciPy's uniform_filter().
+// Keeps running sums, so the time taken does not depend on the box size.
+// (input) and (output) both contain (width) x (height) pixels, and must be different vectors.
+
+static void boxMean ( const std::vector<float> &input, int width, int height, int size, std::vector<float> &output )
+{
+    int half = size / 2;
+    output.resize ( input.size() );
+
+    // Converts a row or column number which may be outside the image to the one reflected inside it, from 0 to n - 1.
+
+    auto reflect = [] ( int i, int n ) -> int
+    {
+        i %= 2 * n;
+        if ( i < 0 )
+            i += 2 * n;
+        return i < n ? i : 2 * n - 1 - i;
+    };
+
+    // Sum the pixels in each column of the box around the first row.
+
+    std::vector<double> column_sums ( width, 0.0 );
+    for ( int j = -half; j <= half; j++ )
+    {
+        const float *row = &input[ (size_t) reflect ( j, height ) * width ];
+        for ( int x = 0; x < width; x++ )
+            column_sums[x] += row[x];
+    }
+
+    // This holds column means for one row, plus reflected values beyond each end.
+
+    std::vector<float> padded ( (size_t) width + 2 * half );
+    float *means = &padded[half];
+
+    for ( int y = 0; y < height; y++ )
+    {
+        // Get the mean of each column of the box around this row, then reflect them beyond both ends.
+
+        for ( int x = 0; x < width; x++ )
+            means[x] = column_sums[x] / size;
+        for ( int i = 1; i <= half; i++ )
+        {
+            means[ -i ] = means[ reflect ( -i, width ) ];
+            means[ width - 1 + i ] = means[ reflect ( width - 1 + i, width ) ];
+        }
+
+        // Slide the box along this row.
+
+        float *out = &output[ (size_t) y * width ];
+        double sum = 0.0;
+        for ( int i = -half; i <= half; i++ )
+            sum += means[i];
+        out[0] = sum / size;
+        for ( int x = 1; x < width; x++ )
+        {
+            sum += (double) means[ x + half ] - means[ x - half - 1 ];
+            out[x] = sum / size;
+        }
+
+        // Move the column sums down to the next row.
+
+        const float *add = &input[ (size_t) reflect ( y + half + 1, height ) * width ];
+        const float *sub = &input[ (size_t) reflect ( y - half, height ) * width ];
+        for ( int x = 0; x < width; x++ )
+            column_sums[x] += (double) add[x] - sub[x];
+    }
+}
+
+// Performs a binary opening on a mask of (width) x (height) pixels, all 0 or 1, using a 3x3 cross:
+// keeps only pixels that belong to a complete cross of 1s. Pixels beyond the mask's edges count as 0.
+
+static void openMask ( std::vector<uint8_t> &mask, int width, int height )
+{
+    // Find centers of complete crosses. These can't be on the edges.
+
+    std::vector<uint8_t> centers ( mask.size(), 0 );
+    for ( int y = 1; y < height - 1; y++ )
+    {
+        const uint8_t *in = &mask[ (size_t) y * width ];
+        uint8_t *out = &centers[ (size_t) y * width ];
+        for ( int x = 1; x < width - 1; x++ )
+            out[x] = in[x] & in[ x - 1 ] & in[ x + 1 ] & in[ x - width ] & in[ x + width ];
+    }
+
+    // Draw a cross at each center. There are usually few centers, so skip quickly over empty pixels.
+
+    std::fill ( mask.begin(), mask.end(), 0 );
+    for ( int y = 1; y < height - 1; y++ )
+    {
+        const uint8_t *in = &centers[ (size_t) y * width ];
+        const uint8_t *end = in + width;
+        for ( const uint8_t *p = in; ( p = (const uint8_t *) memchr ( p, 1, end - p ) ) != NULL; p++ )
+        {
+            uint8_t *out = &mask[ p - &centers[0] ];
+            out[0] = out[-1] = out[1] = out[-width] = out[width] = 1;
+        }
+    }
+}
+
+// A horizontal line of neighboring pixels in a mask, all belonging to the same source.
+
+struct T3PixelRun
+{
+    int y;          // row number
+    int start;      // first column number
+    int end;        // last column number, plus one
+    int parent;     // index of an earlier run in the same source, or of this run if it is the source's first
+};
+
+// Finds all runs of 1s in a mask of (width) x (height) pixels, all 0 or 1, in order from top to bottom and left to right.
+// Runs which touch horizontally or vertically, but not only diagonally, are joined into the same source.
+// On return, each run's parent is the first run in its source.
+
+static std::vector<T3PixelRun> findPixelRuns ( const std::vector<uint8_t> &mask, int width, int height )
+{
+    std::vector<T3PixelRun> runs;
+
+    // Returns the first run in the same source as run (i), and shortens the path to it for next time.
+
+    auto findFirst = [&] ( int i ) -> int
+    {
+        while ( runs[i].parent != i )
+        {
+            runs[i].parent = runs[ runs[i].parent ].parent;
+            i = runs[i].parent;
+        }
+        return i;
+    };
+
+    size_t above = 0, above_end = 0;    // runs in the row above the current one
+    for ( int y = 0; y < height; y++ )
+    {
+        const uint8_t *row = &mask[ (size_t) y * width ], *row_end = row + width;
+        size_t row_start = runs.size();
+        for ( const uint8_t *p = row; p < row_end && ( p = (const uint8_t *) memchr ( p, 1, row_end - p ) ) != NULL; )
+        {
+            const uint8_t *q = (const uint8_t *) memchr ( p, 0, row_end - p );
+            if ( q == NULL )
+                q = row_end;
+
+            int index = runs.size();
+            runs.push_back ( { y, (int) ( p - row ), (int) ( q - row ), index } );
+            p = q;
+
+            // Join this run to all runs which overlap it in the row above. The last of those
+            // may also overlap the next run in this row, so don't skip it.
+
+            while ( above < above_end && runs[above].end <= runs[index].start )
+                above++;
+            for ( size_t i = above; i < above_end && runs[i].start < runs[index].end; i++ )
+            {
+                int a = findFirst ( i ), b = findFirst ( index );
+                runs[ std::max ( a, b ) ].parent = std::min ( a, b );
+            }
+        }
+        above = row_start;
+        above_end = runs.size();
+    }
+
+    for ( size_t i = 0; i < runs.size(); i++ )
+        runs[i].parent = findFirst ( i );
+    return runs;
+}
+
+// Finds sources (stars) in an image, and calculates their centroids.
+// The image to search is (image); it can be cropped and downsampled as specified in (options).
+// Sources are returned in (sources), brightest first, replacing any previous contents. Their (x,y) positions are in pixels
+// in the original image; the center of the top left pixel is (0.5,0.5). See T3Source for their brightness and shape.
+// This is a translation of get_centroids_from_image() in tetra3.py, and gives the same results with the same options,
+// except that when downsampling: source areas and variances, and limits on area, are in original image pixels, not downsampled.
+// Returns true if successful, even if there are no sources in the image, or false if the image or options are invalid.
+// Floating point images must not contain infinities or NaNs, or values too large for single precision.
+// Local median modes are not implemented yet, so they return false.
+
+bool Tetra3::extractSources ( const T3Image &image, const T3ExtractOptions &options, std::vector<T3Source> &sources )
+{
+    sources.clear();
+
+    // Check for invalid inputs.
+
+    if ( image.pixels == nullptr || image.width < 1 || image.height < 1 || image.channels < 1 || image.channels > 4 )
+        return false;
+    if ( options.downsample < 1 || options.crop_width < 0 || options.crop_height < 0 || options.centroid_window < 0 )
+        return false;
+    if ( options.background == kBackgroundLocalMedian )
+        return false;
+
+    bool use_noise = options.threshold == 0.0;
+    if ( use_noise && options.noise == kNoiseLocalMedian )
+        return false;
+    if ( options.smooth_size < 0 || ( options.smooth_size > 0 && options.smooth_size % 2 == 0 ) )
+        return false;
+    bool use_filter = options.background == kBackgroundLocalMean || ( use_noise && options.noise == kNoiseLocalRMS );
+    if ( use_filter && ( options.filter_size < 1 || options.filter_size % 2 == 0 ) )
+        return false;
+
+    // Calculates which part of one image axis to use, from the full image size (full), size of the part wanted (crop),
+    // or zero for everything, and offset of its center from the image center (offset). The size is rounded up to
+    // a multiple of the downsampling factor, or of 2 if not downsampling, as in tetra3.py, then limited to the full size.
+
+    auto getCrop = [&] ( int full, int crop, int offset, int &start, int &size )
+    {
+        start = 0;
+        size = full;
+        if ( crop < 1 || crop >= full )
+            return;
+        int divisor = options.downsample > 1 ? options.downsample : 2;
+        size = std::min ( (int64_t) full, ( (int64_t) crop + divisor - 1 ) / divisor * divisor );
+        double middle = offset + ( full - size ) / 2.0;
+        start = std::max ( 0.0, std::min ( nearbyint ( middle ), (double) full - size ) );
+    };
+
+    int left = 0, top = 0, width = 0, height = 0;
+    getCrop ( image.width, options.crop_width, options.crop_offset_x, left, width );
+    getCrop ( image.height, options.crop_height, options.crop_offset_y, top, height );
+    if ( width % options.downsample || height % options.downsample )
+        return false;
+    width /= options.downsample;
+    height /= options.downsample;
+
+    // Convert to floating point grayscale. This also crops and downsamples.
+
+    std::vector<float> pixels, box;
+    switch ( image.type )
+    {
+        case kPixelUInt8:
+            convertImage<uint8_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelUInt16:
+            convertImage<uint16_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelUInt32:
+            convertImage<uint32_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelInt8:
+            convertImage<int8_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelInt16:
+            convertImage<int16_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelInt32:
+            convertImage<int32_t> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelFloat32:
+            convertImage<float> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        case kPixelFloat64:
+            convertImage<double> ( image, left, top, width, height, options.downsample, pixels );
+            break;
+        default:
+            return false;
+    }
+
+    // One infinity or NaN would spread through the running sums below. Very large 64-bit values become infinity above.
+
+    if ( image.type == kPixelFloat32 || image.type == kPixelFloat64 )
+        for ( float p : pixels )
+            if ( ! std::isfinite ( p ) )
+                return false;
+
+    // Smooth the image to reduce noise. All later steps use the smoothed image.
+
+    if ( options.smooth_size > 1 )
+    {
+        boxMean ( pixels, width, height, options.smooth_size, box );
+        std::swap ( pixels, box );
+    }
+
+    // Subtract background.
+
+    if ( options.background == kBackgroundLocalMean )
+    {
+        boxMean ( pixels, width, height, options.filter_size, box );
+        for ( size_t i = 0; i < pixels.size(); i++ )
+            pixels[i] -= box[i];
+    }
+    else if ( options.background != kBackgroundNone )
+    {
+        float background = options.background == kBackgroundGlobalMedian ? median ( pixels.data(), pixels.size() )
+                         : std::accumulate ( pixels.begin(), pixels.end(), 0.0 ) / pixels.size();
+        for ( float &p : pixels )
+            p -= background;
+    }
+
+    // Make a mask containing 1 where pixels are brighter than the threshold, and 0 elsewhere.
+
+    std::vector<uint8_t> mask ( pixels.size() );
+    if ( use_noise && options.noise == kNoiseLocalRMS )
+    {
+        std::vector<float> squares ( pixels.size() );
+        for ( size_t i = 0; i < pixels.size(); i++ )
+            squares[i] = pixels[i] * pixels[i];
+        boxMean ( squares, width, height, options.filter_size, box );
+        for ( size_t i = 0; i < pixels.size(); i++ )
+            mask[i] = pixels[i] > sqrtf ( std::max ( box[i], 0.0f ) ) * options.sigma;
+    }
+    else
+    {
+        float threshold = options.threshold;
+        if ( use_noise && options.noise == kNoiseGlobalRMS )
+        {
+            double sum = 0.0;
+            for ( float p : pixels )
+                sum += (double) p * p;
+            threshold = sqrt ( sum / pixels.size() ) * options.sigma;
+        }
+        else if ( use_noise )
+        {
+            // Median absolute value is the median absolute deviation from zero.
+
+            threshold = mad ( pixels.data(), pixels.size(), 0.0f ) * 1.48 * options.sigma;
+        }
+        for ( size_t i = 0; i < pixels.size(); i++ )
+            mask[i] = pixels[i] > threshold;
+    }
+
+    if ( options.binary_open )
+        openMask ( mask, width, height );
+
+    // Find sources in the mask. Give each source a number, in order of its first run.
+    // Sums for each source are kept here until we know which ones to return. These have the same meanings
+    // as in T3Source, but need double precision, and the center of the top left pixel is (0,0).
+
+    struct Blob
+    {
+        double sum = 0.0, x = 0.0, y = 0.0;
+        double xx = 0.0, yy = 0.0, xy = 0.0;
+        int area = 0;
+    };
+
+    std::vector<T3PixelRun> runs = findPixelRuns ( mask, width, height );
+    std::vector<int> blob_index ( runs.size() );
+    std::vector<Blob> blobs;
+    for ( size_t i = 0; i < runs.size(); i++ )
+    {
+        if ( runs[i].parent == (int) i )
+        {
+            blob_index[i] = blobs.size();
+            blobs.push_back ( Blob() );
+        }
+        else
+            blob_index[i] = blob_index[ runs[i].parent ];
+    }
+
+    // Calculate area, total brightness, and centroid of each source.
+
+    for ( size_t i = 0; i < runs.size(); i++ )
+    {
+        const T3PixelRun &run = runs[i];
+        const float *row = &pixels[ (size_t) run.y * width ];
+        Blob &blob = blobs[ blob_index[i] ];
+        blob.area += run.end - run.start;
+        for ( int x = run.start; x < run.end; x++ )
+        {
+            blob.sum += row[x];
+            blob.x += (double) row[x] * x;
+            blob.y += (double) row[x] * run.y;
+        }
+    }
+    for ( Blob &blob : blobs )
+    {
+        blob.x /= blob.sum;
+        blob.y /= blob.sum;
+    }
+
+    // Calculate variances around the centroid. Then convert area and variances to pixels of the original image;
+    // each downsampled pixel covers (pixel_area) of them.
+
+    int pixel_area = options.downsample * options.downsample;
+
+    for ( size_t i = 0; i < runs.size(); i++ )
+    {
+        const T3PixelRun &run = runs[i];
+        const float *row = &pixels[ (size_t) run.y * width ];
+        Blob &blob = blobs[ blob_index[i] ];
+        double dy = run.y - blob.y;
+        for ( int x = run.start; x < run.end; x++ )
+        {
+            double dx = x - blob.x;
+            blob.xx += dx * dx * row[x];
+            blob.yy += dy * dy * row[x];
+            blob.xy += dx * dy * row[x];
+        }
+    }
+    for ( Blob &blob : blobs )
+    {
+        blob.area *= pixel_area;
+        blob.xx = std::max ( 0.0, blob.xx / blob.sum ) * pixel_area;
+        blob.yy = std::max ( 0.0, blob.yy / blob.sum ) * pixel_area;
+        blob.xy = blob.xy / blob.sum * pixel_area;
+    }
+
+    // Converts a blob to a source, with its centroid in pixels of the original image,
+    // where the center of the top left pixel is (0.5,0.5).
+
+    auto toSource = [&] ( const Blob &blob ) -> T3Source
+    {
+        T3Source source ( ( blob.x + 0.5 ) * options.downsample + left, ( blob.y + 0.5 ) * options.downsample + top, blob.sum );
+        source.area = blob.area;
+        source.xx = blob.xx;
+        source.yy = blob.yy;
+        source.xy = blob.xy;
+        return source;
+    };
+
+    // Remove sources outside the limits. Also remove any whose total brightness is not positive, because
+    // their centroids are meaningless; that can only happen with a negative threshold. If there is an axis ratio limit,
+    // remove single pixels too: they have no axes, so their ratio is zero.
+
+    auto rejected = [&] ( const Blob &blob ) -> bool
+    {
+        if ( options.max_axis_ratio > 0.0 )
+        {
+            float ratio = toSource ( blob ).axisRatio();
+            if ( ratio <= 0.0 || ratio > options.max_axis_ratio )
+                return true;
+        }
+        return ! ( blob.sum > 0.0 )
+            || ( options.min_area > 0 && blob.area < options.min_area )
+            || ( options.max_area > 0 && blob.area > options.max_area )
+            || ( options.min_sum != 0.0 && blob.sum < options.min_sum )
+            || ( options.max_sum != 0.0 && blob.sum > options.max_sum );
+    };
+    blobs.erase ( std::remove_if ( blobs.begin(), blobs.end(), rejected ), blobs.end() );
+
+    // Sort brightest first, and keep only as many as wanted.
+
+    std::stable_sort ( blobs.begin(), blobs.end(), [] ( const Blob &a, const Blob &b ) { return a.sum > b.sum; } );
+    if ( options.max_returned > 0 && blobs.size() > (size_t) options.max_returned )
+        blobs.resize ( options.max_returned );
+
+    // If wanted, recalculate centroids using all pixels in a square window around each source, moved if needed to fit
+    // inside the image. The window can include pixels darker than the background, so its total brightness can be near zero
+    // or negative. That can put the new centroid anywhere; if it's outside the window, keep the original one.
+
+    int window = std::min ( options.centroid_window, std::min ( width, height ) );
+    if ( window > 0 )
+    {
+        for ( Blob &blob : blobs )
+        {
+            int x0 = std::max ( 0, std::min ( (int) floor ( blob.x + 0.5 ) - window / 2, width - window ) );
+            int y0 = std::max ( 0, std::min ( (int) floor ( blob.y + 0.5 ) - window / 2, height - window ) );
+            double sum = 0.0, sumx = 0.0, sumy = 0.0;
+            for ( int y = y0; y < y0 + window; y++ )
+            {
+                const float *row = &pixels[ (size_t) y * width ];
+                for ( int x = x0; x < x0 + window; x++ )
+                {
+                    sum += row[x];
+                    sumx += (double) row[x] * ( x - x0 );
+                    sumy += (double) row[x] * ( y - y0 );
+                }
+            }
+            double x = sumx / sum, y = sumy / sum;
+            if ( sum > 0.0 && x >= 0.0 && x <= window - 1 && y >= 0.0 && y <= window - 1 )
+            {
+                blob.x = x0 + x;
+                blob.y = y0 + y;
+            }
+        }
+    }
+
+    for ( const Blob &blob : blobs )
+        sources.push_back ( toSource ( blob ) );
+    return true;
+}
+
+// Finds sources in an image, then solves for the image's sky location using all pattern databases loaded into this Tetra3 object.
+// See extractSources() for a description of (image) and (extract_options), and solveFromSources() for (options) and (results).
+// If (sources) is not null, the sources found in the image are returned there, whether or not the image is solved.
+// The time taken to find sources is returned in results.t_extract. Returns true if successful or false on failure.
+
+bool Tetra3::solveFromImage ( const T3Image &image, const T3ExtractOptions &extract_options, const T3Options &options, T3Results &results, std::vector<T3Source> *sources )
+{
+    std::vector<T3Source> found;
+    std::chrono::time_point t0_extract = std::chrono::high_resolution_clock::now();
+    bool success = extractSources ( image, extract_options, found );
+    std::chrono::duration<double> t_extract = std::chrono::high_resolution_clock::now() - t0_extract;
+
+    // The solver replaces all results, so store the extraction time afterward.
+
+    success = success && solveFromSources ( found, image.width, image.height, options, results );
+    results.t_extract = t_extract.count() * 1000.0;
+    if ( sources )
+        *sources = found;
+    return success;
 }
