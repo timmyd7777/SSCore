@@ -258,10 +258,10 @@ int main ( int argc, const char *argv[] )
     string csvPath = string ( argv[1] ) + "/Stars/Brightest.csv";
     string dbPath = string ( argv[2] ) + "/Tetra3.dat";
     Tetra3 t3;
-    if ( ! t3.loadOptimizedDatabase ( dbPath ) && ! generateDatabase ( csvPath, dbPath, t3.getDatabase ( 0 ) ) )
+    if ( ! t3.loadDatabase ( dbPath ) && ! generateDatabase ( csvPath, dbPath, t3.getDatabase() ) )
         return -2;
     
-    T3Database &db = t3.getDatabase ( 0 );
+    T3Database &db = t3.getDatabase();
     cout << "Using Tetra3 database with " << db.numPatterns() << " patterns and " << db.numStars() << " stars\n";
     
     // Initialize solver options

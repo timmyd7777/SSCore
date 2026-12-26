@@ -334,7 +334,6 @@ public:
     bool loadOptimized ( const std::string &path );
     bool saveOptimized ( const std::string &path );
     bool isLoaded ( void ) { return loaded; }
-    void combineDatabase ( const T3Database &other );
     bool generate ( const std::vector<SSStar> &stars, const T3GenerateOptions &options );
     
     T3PatternVectors getStarPatternVectors ( const T3Pattern &pattern );
@@ -390,25 +389,22 @@ struct T3Results
 class Tetra3
 {
 private:
-    std::vector<T3Database> dbs;    // Array of multiple pattern and star databases.
+    T3Database db;      // Pattern and star database used to solve images. Can be multiscale, to solve many fields of view.
 
     std::vector<SSVector> computeVectors ( const std::vector<T3Source> &sources, float fov, float width, float height );
     std::vector<T3Pattern> generatePatternsFromCentroids ( const std::vector<T3Source> &sources, int pattern_size );
     SSMatrix findRotationMatrix ( const std::vector<SSVector> &image_vectors, const std::vector<SSVector> &catalog_vectors );
-    std::vector<SSVector> getNearbyStarVectors ( T3Database &db, const SSVector &vector, double radius );
 
 public:
     
     Tetra3 ( void ) { };
     
-    bool loadOptimizedDatabase ( const std::string &path ) { dbs.push_back ( T3Database() ); return dbs.back().loadOptimized ( path ); }
-    int numDatabases ( void ) { return dbs.size(); }
-    T3Database &getDatabase ( int i ) { return dbs[i]; }
+    bool loadDatabase ( const std::string &path ) { db = T3Database(); return db.loadOptimized ( path ); }
+    T3Database &getDatabase ( void ) { return db; }
     
     static bool extractSources ( const T3Image &image, const T3ExtractOptions &options, std::vector<T3Source> &sources );
     bool solveFromImage ( const T3Image &image, const T3ExtractOptions &extract_options, const T3Options &options, T3Results &results, std::vector<T3Source> *sources = nullptr );
 
-    bool solveFromSources ( T3Database &db, const std::vector<T3Source> &sources, float width, float height, const T3Options &options, T3Results &results );
     bool solveFromSources ( const std::vector<T3Source> &sources, float width, float height, const T3Options &options, T3Results &results );
 };
 

@@ -346,60 +346,6 @@ size_t T3Database::getStarPatternVectors ( const std::vector<T3Pattern> &pattern
     return star_vectors.size();
 }
 
-// Combines another Tetra database into this database.
-void T3Database::combineDatabase ( const T3Database &other )
-{
-    // Update field of view limits
-    if ( other.max_fov > max_fov )
-        max_fov = other.max_fov;
-    if ( other.min_fov < min_fov )
-        min_fov = other.min_fov;
-    
-    // Update RA range
-    if ( other.range_ra[0] < range_ra[0] )
-        range_ra[0] = other.range_ra[0];
-    if ( other.range_ra[1] > range_ra[1] )
-        range_ra[1] = other.range_ra[1];
-    
-    // Update Dec range
-    if ( other.range_dec[0] < range_dec[0] )
-        range_dec[0] = other.range_dec[0];
-    if ( other.range_dec[1] > range_dec[1] )
-        range_dec[1] = other.range_dec[1];
-    
-    // If star positions in the databases have different epochs, there is no single epoch for the combination.
-    if ( stars.empty() )
-        epoch = other.epoch;
-    else if ( epoch != other.epoch )
-        epoch = 0.0;
-    
-    // Add stars from other database
-    int ssize = stars.size();
-    for ( int i = 0; i < other.stars.size(); i++ )
-        addStar ( other.stars[i] );
-    
-    // Save copy of patterns in this database. Enlarge pattern index to hold patterns from this and other database.
-    vector<T3Pattern> oldPatterns = patterns;
-    newPatterns ( patterns.size() + other.patterns.size() );
-    
-    // Clear this database's pattern vector, then restore saved patterns from this database to new index locations.
-    patterns.clear();
-    for ( int i = 0; i < oldPatterns.size(); i++ )
-        addPattern ( oldPatterns[i] );
-    
-    // Add patterns from other database, with star indices updated
-    for ( int i = 0; i < other.patterns.size(); i++ )
-    {
-        T3Pattern pat = other.patterns[i];
-        for ( int s = 0; s < 4; s++ )
-            pat.stars[s] += ssize;
-        addPattern ( pat );
-    }
-    
-    // Adding stars cleared the star index, so make it again.
-    makeStarCubeIndex();
-}
-
 // Creates an empty grid of cubes with the given width (cube_size), in units of the sphere's radius.
 // Searches are fastest when cubes are about as wide as the search. Cube numbers must fit in 21 bits,
 // so cubes can't be smaller than 0.00001.
@@ -1105,13 +1051,6 @@ static bool betterResult ( const T3Results &a, const T3Results &b )
     return a.rmse < b.rmse;
 }
 
-// Get stars within radius radians of the vector.
-
-std::vector<SSVector> Tetra3::getNearbyStarVectors ( T3Database &db, const SSVector &vector, double radius )
-{
-    return db.getNearbyStarVectors(vector, radius);
-}
-
 // Multiplies all elements in a vector of vectors (vecs) by a 3x3 rotation matrix (rmat),
 // and return a vector of the rotated input vectors.
 
@@ -1124,14 +1063,14 @@ std::vector<SSVector> rotateVectors ( SSMatrix rmat, std::vector<SSVector> &vecs
 }
 
 // Solve for the sky location of an image using source locations (centroids) of stars found in the image.
-// The pattern database used to attempt solution is (db).
+// Uses the pattern database loaded or generated into this Tetra3 object.
 // The image's dimensions in pixels are width (x) and height (y).
 // The function returns true if it can successfully solve the image, or false if it fails.
 // If successful, details of the solution are returned in the T3Results struct provided.
 // Every combination of the args.pattern_checking_stars brightest stars found is checked against the database
 // before giving up.
 
-bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sources, float width, float height, const T3Options &args, T3Results &results )
+bool Tetra3::solveFromSources ( const std::vector<T3Source> &sources, float width, float height, const T3Options &args, T3Results &results )
 {
     if ( db.numPatterns() < 1 || db.numStars() < 1 )
         return false;
@@ -1152,7 +1091,7 @@ bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sou
         {
             opts.fov_estimate = fov;
             opts.fov_max_error = fov * 0.1;
-            if ( solveFromSources ( db, sources, width, height, opts, res ) )
+            if ( solveFromSources ( sources, width, height, opts, res ) )
                 if ( res.prob < results.prob )
                     results = res;
         }
@@ -1287,7 +1226,18 @@ bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sou
                 
                 SSVector image_center_vector = rotation_matrix.col ( 0 );
                 double fov_diagonal_rad = fov * hypot ( width, height ) / width / 2.0;
-                std::vector<SSVector> nearby_star_vectors = getNearbyStarVectors ( db, image_center_vector, fov_diagonal_rad );
+                std::vector<SSVector> nearby_star_vectors = db.getNearbyStarVectors ( image_center_vector, fov_diagonal_rad );
+
+                // Compare the image to only the brightest nearby stars. A multiscale database contains many stars too faint to
+                // see in wide fields; with too many, chance matches are so common that no solution can be trusted.
+                // Stars are searched in a circle around the image, so allow more stars than sources by the ratio of the circle's
+                // area to the image's, plus 50% because the image and catalog may not rank stars in exactly the same order.
+                // Nearby stars are in database order, which is brightest first.
+
+                double area_ratio = M_PI * ( width * width + height * height ) / ( 4.0 * width * height );
+                size_t max_nearby_stars = ceil ( 1.5 * area_ratio * verification_sources.size() );
+                if ( nearby_star_vectors.size() > max_nearby_stars )
+                    nearby_star_vectors.resize ( max_nearby_stars );
                 
                 // Match the nearby star vectors to the proposed measured source vectors
                 
@@ -1499,40 +1449,11 @@ bool Tetra3::solveFromSources ( T3Database &db, const std::vector<T3Source> &sou
     return solved;
 }
 
-// Wrapper for the above, attempts to solve sources using all pattern databases loaded into this Tetra3 object.
-// All inputs and outputs are same as the above method.
-
-bool Tetra3::solveFromSources ( const std::vector<T3Source> &sources, float width, float height, const T3Options &options, T3Results &results )
-{
-    for ( int i = 0; i < dbs.size(); i++ )
-    {
-        T3Database &db = dbs[i];
-
-        // If field of view is known, skip databases on the other side of the 0.7 degree limit between
-        // narrow and wide fields. If it is unknown (zero), try every database.
-
-        if ( options.fov_estimate > 0.0 )
-        {
-            if ( options.fov_estimate < 0.7 && db.max_fov >= 0.7 )
-                continue;
-            if ( options.fov_estimate > 0.7 && db.max_fov <= 0.7 )
-                continue;
-        }
-
-        bool solved = solveFromSources ( db, sources, width, height, options, results );
-        if ( solved )
-            return true;
-    }
-    
-    // Failed to solve with any database
-    return false;
-}
-
 // Picture the celestial sphere contained inside a "rubik's cube" divided into 256 mini-cubes on each side.
 // This has 256*256*256 mini-cubes, most of which will be empty. All stars on the celestial sphere will fall
 // within one cube or another. This function sorts all stars in the database into those cubes, replacing any previous
 // index, so that getNearbyStarVectors() can search only cubes near the position of interest, instead of all stars.
-// Loading, generating, or combining databases calls this. Adding a star with addStar() clears the index,
+// Loading or generating a database calls this. Adding a star with addStar() clears the index,
 // and searches then test all stars. Returns the number of cubes which contain stars.
 
 size_t T3Database::makeStarCubeIndex ( void )
