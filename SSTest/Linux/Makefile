@@ -176,7 +176,7 @@ mounttest:	$(OBJECTS) $(SSCORE_HEADERS) ../SSMountTest.cpp
 
 # This target builds the tetra3 plate solver test executable from object files
  
-tetratest:	$(OBJECTS) $(SSCORE_HEADERS) ../SSTetraTest.cpp
+tetratest:	$(OBJECTS) $(SSCORE_HEADERS) ../SSTetraTest.cpp ../stb_image.h
 	$(CC) -o sstetratest $(CFLAGS) ../SSTetraTest.cpp $(OBJECTS) $(LDFLAGS)
 
 # This target bullds the TLE and SGP4/SDP4 test executable from object files

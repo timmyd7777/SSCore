@@ -3,9 +3,15 @@
 //  Created by Tim DeBenedictis on 11/24/23.
 //  Copyright © 2023 Southern Stars. All rights reserved.
 //
-// This program tests the Tetra3 plate solver and pattern database generator, by solving a list of
-// star positions from a test image, first with an estimated field of view, then with an unknown one.
-// It takes two command-line arguments, like SSTest:
+// This program tests the Tetra3 plate solver, pattern database generator, and source extractor.
+// First it solves a list of star positions from a test image, with an estimated field of view, then with
+// an unknown one. Then it extracts stars from two .png images and solves them.
+//
+// The .png images are in the SSTest directory, which must be next to the SSData directory. They come from
+// https://github.com/esa/tetra3 (examples/data), copyright European Space Agency, Apache License 2.0.
+// We converted them from .tiff to 16-bit .png format without changing any pixels.
+//
+// This program takes two command-line arguments, like SSTest:
 // 1) the path to the SSData directory
 // 2) the path to the output directory
 //
@@ -28,12 +34,33 @@
 // Dec.: +30 04 59.1
 // FoV:  23.7963 deg
 // Roll: 289.213 deg
+// Extracted 14 sources from 2019-07-29T204726_Alt40_Azi-135_Try1.png in 4.94063 ms.
+// Solved 14 sources with estimated field of view in 0.058208 ms.
+// R.A.: 15 22 40.48
+// Dec.: +11 02 06.0
+// FoV:  11.4283 deg
+// Roll: 332.297 deg
+// Extracted 15 sources from 2019-07-29T204726_Alt60_Azi-135_Try1.png in 3.78763 ms.
+// Solved 15 sources with estimated field of view in 0.022375 ms.
+// R.A.: 16 01 51.48
+// Dec.: +28 56 26.2
+// FoV:  11.4268 deg
+// Roll: 329.04 deg
+//
+// For comparison, ESA's original python version of Tetra3 gives these solutions for the two .png images:
+//
+// Alt40: R.A. 230.6674 deg (15 22 40.18), Dec. 11.0342 deg (+11 02 03.1), FoV 11.426 deg
+// Alt60: R.A. 240.4641 deg (16 01 51.38), Dec. 28.9406 deg (+28 56 26.2), FoV 11.422 deg
 //
 // The program returns zero if successful, or a nonzero value on failure.
 
 #include "SSMatrix.hpp"
 #include "SSStar.hpp"
 #include "Tetra3.hpp"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#include "stb_image.h"
 
 // (x,y) coordinates sources extracted from test image IMG_2023-08-16-20-38-05.png
 
@@ -112,6 +139,14 @@ static const vector<T3Source> sources =
 static const float kImageWidth = 720.0;
 static const float kImageHeight = 1280.0;
 
+// Test image files. Their fields of view are about 11.4 degrees wide.
+
+static const vector<string> images =
+{
+    "2019-07-29T204726_Alt40_Azi-135_Try1.png",
+    "2019-07-29T204726_Alt60_Azi-135_Try1.png"
+};
+
 // Generates a pattern database (db) for fields of view from 10 to 90 degrees wide, from the stars in a
 // CSV-format star catalog file (csvPath), then saves the database in native format to another file (dbPath).
 // Returns true if successful or false on failure.
@@ -154,22 +189,57 @@ static bool generateDatabase ( const string &csvPath, const string &dbPath, T3Da
     return true;
 }
 
-// Prints the solver's output (results) for the test image. The solver's field of view input
-// is described by (fov), and (solved) is the value the solver returned.
+// Prints the solver's output (results) for a test image with a number of sources (numSources). The solver's
+// field of view input is described by (fov), and (solved) is the value the solver returned.
 
-static void printResults ( const string &fov, bool solved, const T3Results &results )
+static void printResults ( size_t numSources, const string &fov, bool solved, const T3Results &results )
 {
     if ( ! solved )
     {
-        cout << "Failed to solve " << sources.size() << " sources with " << fov << " field of view!\n";
+        cout << "Failed to solve " << numSources << " sources with " << fov << " field of view!\n";
         return;
     }
     
-    cout << "Solved " << sources.size() << " sources with " << fov << " field of view in " << results.t_solve << " ms.\n";
+    cout << "Solved " << numSources << " sources with " << fov << " field of view in " << results.t_solve << " ms.\n";
     cout << "R.A.: " << SSHourMinSec ( results.ra / 15.0 ).toString() << endl;
     cout << "Dec.: " << SSDegMinSec ( results.dec ).toString() << endl;
     cout << "FoV:  " << results.fov << " deg\n";
     cout << "Roll: " << results.roll << " deg\n";
+}
+
+// Extracts sources from an image file (name) in a directory (dir), then solves the image
+// with the solver (t3) and its options (opts). Returns true if successful or false on failure.
+
+static bool testImage ( Tetra3 &t3, const string &dir, const string &name, const T3Options &opts )
+{
+    // Read image as 16-bit grayscale.
+
+    string path = dir + "/" + name;
+    int width = 0, height = 0, channels = 0;
+    stbi_us *pixels = stbi_load_16 ( path.c_str(), &width, &height, &channels, 1 );
+    if ( pixels == nullptr )
+    {
+        cout << "Can't read image " << path << endl;
+        return false;
+    }
+
+    T3Image image;
+    image.pixels = pixels;
+    image.width = width;
+    image.height = height;
+    image.channels = 1;
+    image.type = kPixelUInt16;
+
+    // Extract sources and solve image.
+
+    T3Results results;
+    vector<T3Source> found;
+    bool solved = t3.solveFromImage ( image, T3ExtractOptions(), opts, results, &found );
+    stbi_image_free ( pixels );
+
+    cout << "Extracted " << found.size() << " sources from " << name << " in " << results.t_extract << " ms.\n";
+    printResults ( found.size(), "estimated", solved, results );
+    return solved;
 }
 
 int main ( int argc, const char *argv[] )
@@ -210,7 +280,7 @@ int main ( int argc, const char *argv[] )
     
     T3Results results;
     bool solved = t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results );
-    printResults ( "estimated", solved, results );
+    printResults ( sources.size(), "estimated", solved, results );
     if ( ! solved )
         return -3;
     
@@ -222,7 +292,7 @@ int main ( int argc, const char *argv[] )
     
     T3Results results2;
     solved = t3.solveFromSources ( sources, kImageWidth, kImageHeight, opts, results2 );
-    printResults ( "unknown", solved, results2 );
+    printResults ( sources.size(), "unknown", solved, results2 );
     if ( ! solved )
         return -4;
     
@@ -232,6 +302,14 @@ int main ( int argc, const char *argv[] )
         cout << "Solutions differ by " << error << " deg!\n";
         return -5;
     }
+
+    // Extract sources from image files and solve them.
+
+    opts.fov_estimate = 11.4;
+    opts.fov_max_error = 1.0;
+    for ( const string &name : images )
+        if ( ! testImage ( t3, string ( argv[1] ) + "/../SSTest", name, opts ) )
+            return -6;
 
     return 0;
 }
