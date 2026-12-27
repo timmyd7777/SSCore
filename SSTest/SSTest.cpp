@@ -103,62 +103,65 @@ void TestCalendars ( void )
 {
     cout << "Testing Calendar Conversions...\n";
     
-    double step = 36525;
-    double start = SSTime::kJ2000 + 0.5 - step * 1;
-    double stop = SSTime::kJ2000 + 0.5 + step * 1;
-    
     int year;
     short month;
     double day;
     
-    for ( double jd0 = start; jd0 <= stop; jd0 += step )
+    // For each aalendar, test round-trip conversion to/from Julian Date (JD)
+    // at 30000, 2000, and 100 years before/after 1 Jan 2000 (JD 2451544.5)
+    
+    for ( int i = -3; i <= 3; i++ )
     {
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToCalendar ( jd0, year, month, day );
-        printf ( "JD %10.1f = %5d/%02hd/%04.1f", jd0, year, month, day );
+        printf ( "JD %10.1f = Calendar %5d/%02hd/%04.1f", jd0, year, month, day );
+        double jd1 = SSTime::CalendarToJD ( year, month, day );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
+    }
+
+    for ( int i = -3; i <= 3; i++ )
+    {
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToGregorian ( jd0, year, month, day );
-        printf ( " = Gregorian %5d/%02hd/%04.1f", year, month, day );
+        printf ( "JD %10.1f = Gregorian %5d/%02hd/%04.1f", jd0, year, month, day );
         double jd1 = SSTime::GregorianToJD ( year, month, day );
-        printf ( " = JD %10.1f\n", jd1 );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
     }
 
-    for ( double jd0 = start; jd0 <= stop; jd0 += step )
+    for ( int i = -3; i <= 3; i++ )
     {
-        SSTime::JDToCalendar ( jd0, year, month, day );
-        printf ( "JD %10.1f = %5d/%02hd/%04.1f", jd0, year, month, day );
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToJulian ( jd0, year, month, day );
-        printf ( " = Julian %5d/%02hd/%04.1f", year, month, day );
+        printf ( "JD %10.1f = Julian %5d/%02hd/%04.1f", jd0, year, month, day );
         double jd1 = SSTime::JulianToJD ( year, month, day );
-        printf ( " = JD %10.1f\n", jd1 );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
     }
 
-    for ( double jd0 = start; jd0 <= stop; jd0 += step )
+    for ( int i = -3; i <= 3; i++ )
     {
-        SSTime::JDToCalendar ( jd0, year, month, day );
-        printf ( "JD %10.1f = %5d/%02hd/%04.1f", jd0, year, month, day );
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToJewish ( jd0, year, month, day );
-        printf ( " = Jewish %5d/%02hd/%04.1f", year, month, day );
+        printf ( "JD %10.1f = Jewish %5d/%02hd/%04.1f", jd0, year, month, day );
         double jd1 = SSTime::JewishToJD ( year, month, day );
-        printf ( " = JD %10.1f\n", jd1 );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
     }
 
-    for ( double jd0 = start; jd0 <= stop; jd0 += step )
+    for ( int i = -3; i <= 3; i++ )
     {
-        SSTime::JDToCalendar ( jd0, year, month, day );
-        printf ( "JD %10.1f = %5d/%02hd/%04.1f", jd0, year, month, day );
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToIslamic ( jd0, year, month, day );
-        printf ( " = Moslem %5d/%02hd/%04.1f", year, month, day );
+        printf ( "JD %10.1f = Moslem %5d/%02hd/%04.1f", jd0, year, month, day );
         double jd1 = SSTime::IslamicToJD ( year, month, day );
-        printf ( " = JD %10.1f\n", jd1 );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
     }
 
-    for ( double jd0 = start; jd0 <= stop; jd0 += step )
+    for ( int i = -3; i <= 3; i++ )
     {
-        SSTime::JDToCalendar ( jd0, year, month, day );
-        printf ( "JD %10.1f = %5d/%02hd/%04.1f", jd0, year, month, day );
+        double jd0 = SSTime::kJ2000 - 0.5 + i * 3652.5 * pow ( 10.0, fabs ( i ) );
         SSTime::JDToIndian ( jd0, year, month, day );
-        printf ( " = Indian %5d/%02hd/%04.1f", year, month, day );
+        printf ( "JD %10.1f = Indian %5d/%02hd/%04.1f", jd0, year, month, day );
         double jd1 = SSTime::IndianToJD ( year, month, day );
-        printf ( " = JD %10.1f\n", jd1 );
+        printf ( " = JD %10.1f, %s\n", jd1, jd0 == jd1 ? "PASS" : "FAIL" );
     }
     
     cout << endl;

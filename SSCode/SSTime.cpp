@@ -11,6 +11,7 @@
 #else
 #include <sys/time.h>
 #endif
+#include <cstdint>
 #include <cstdlib> // strtol
 
 #include "SSAngle.hpp"
@@ -39,22 +40,46 @@ double SSTime::CalendarToJD ( int y, short m, double d )
     return jd;
 }
 
-static long tishri1 ( int y )
+// Divides a signed integer numerator (num) by a positive integer denominator (den), rounding down.
+// Returns the mathematical quotient, including when numerator is negative.
+
+static int64_t quotient ( int64_t num, int den )
 {
-    long b = 31524 + 765433 * ( ( 235L * y - 234 ) / 19 );
-    long d = b / 25920;
-    long e = b % 25920;
-    long f = 1 + d % 7;
-    long g = ( 7L * y + 13 ) % 19 / 12;
-    long h = ( 7L * y + 6 ) % 19 / 12;
+    int64_t quo = num / den;
+    return quo - ( num % den < 0 );
+}
+
+// Returns the remainder of signed integer numerator (num) divided by a positive integer denominator (den).
+// The returned value is nonnegative, including when numerator is negative.
+
+static int64_t remainder ( int64_t num, int den )
+{
+    int64_t rem = num % den;
+    return rem < 0 ? rem + den : rem;
+}
+
+// Returns the Julian day number on which Jewish year (y) begins at Tishri 1.
+// Uses 64-bit intermediates to support a million-year time range.
+
+static int64_t tishri1 ( int y )
+{
+    int64_t b = 31524 + 765433 * quotient ( 235LL * y - 234, 19 );
+    int64_t d = quotient ( b, 25920 );
+    int64_t e = remainder ( b, 25920 );
+    int64_t f = 1 + remainder ( d, 7 );
+    int64_t g = remainder ( 7LL * y + 13, 19 ) / 12;
+    int64_t h = remainder ( 7LL * y + 6, 19 ) / 12;
     
     if ( e >= 19440 || ( e >= 9924 && f == 3 && g == 0 ) || ( e >= 16788 && f == 2 && g == 0 && h == 1 ) )
         d = d + 1;
     
-    return d + ( ( d + 5 ) % 7 ) % 2 + 347997;
+    return d + remainder ( d + 5, 7 ) % 2LL + 347997;
 }
 
-static long jewdays ( long k, long m )
+// Returns the number of days from Tishri 1 to the start of month (m) in a
+// Jewish year of type (k). Returns zero for an invalid year type or month.
+
+static int64_t jewdays ( int64_t k, int64_t m )
 {
     static int A[6][13] =
     {
@@ -69,51 +94,51 @@ static long jewdays ( long k, long m )
     return ( k > 0 && k < 7 && m > 0 && m < 14 ) ? A[k-1][m-1] : 0;
 }
 
-// Converts a Jewish calendar date to a Julian Date. Valid for Jewish years > 0.
+// Converts a Jewish calendar date to a Julian Date, extending the rules proleptically to years <= 0.
 // From "The Explanatory Supplement to the Astronomical Almanac", 3rd ed. (2012), pp. 619-621.
 // and http://www.ricswal.plus.com/CALENDAR/ALGORITHMS.TXT
 
 double SSTime::JewishToJD ( int y, short m, double d )
 {
-    long a = tishri1 ( y );
-    long b = tishri1 ( y + 1 );
-    long k = b - a - 352 - 27 * ( ( ( 7 * y + 13 ) % 19 ) / 12 );
+    int64_t a = tishri1 ( y );
+    int64_t b = tishri1 ( y + 1 );
+    int64_t k = b - a - 352 - 27 * ( remainder ( 7LL * y + 13, 19 ) / 12 );
     return a + jewdays ( k, m ) + d - 1.5;
 }
 
 // Converts a Gregorian calendar date to a Julian Date.
-// Valid for all Gregorian calendar dates corresponding to JD >= 0, i.e. dates after -4713 November 23.
+// Applies the Gregorian leap-year rules proleptically for negative years and Julian Dates.
 // From "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 double SSTime::GregorianToJD ( int y, short m, double d )
 {
-    double    jd;
-    
-    jd = ( 1461 * ( y + 4800 + ( m - 14 ) / 12 ) ) / 4
-       + ( 367 * ( m - 2 - 12 * ( ( m - 14 ) / 12 ) ) ) / 12
-       - ( 3 * ( ( y + 4900 + ( m - 14 ) / 12 ) / 100 ) ) / 4
-       + d - 32075.5;
-       
-    return ( jd );
+    // Count complete months from March, then apply Gregorian leap days with floor division.
+
+    int a = ( 14 - m ) / 12;
+    int64_t year = (int64_t) y + 4800 - a;
+    int month = m + 12 * a - 3;
+
+    return d + ( 153 * month + 2 ) / 5 + 365 * year
+           + quotient ( year, 4 ) - quotient ( year, 100 ) + quotient ( year, 400 ) - 32045.5;
 }
 
 // Converts a Julian calendar date to a Julian Date.
-// Valid for all Julian calendar dates corresponding to JD >= 0, i.e. years after -4712.
+// Applies the Julian leap-year rules proleptically for negative years and Julian Dates.
 // From "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 double SSTime::JulianToJD ( int y, short m, double d )
 {
-    double jd;
-    
-    jd = 367 * y
-       - ( 7 * ( y + 5001 + ( m - 9 ) / 7 ) ) / 4
-       + ( 275 * m ) / 9 + d + 1729776.5;
-       
-    return ( jd );
+    // Count complete months from March, then apply Julian leap days with floor division.
+
+    int a = ( 14 - m ) / 12;
+    int64_t year = (int64_t) y + 4800 - a;
+    int month = m + 12 * a - 3;
+
+    return d + ( 153 * month + 2 ) / 5 + 365 * year + quotient ( year, 4 ) - 32083.5;
 }
 
 // Converts an Islamic civil calendar date (y/m/d) to a Julian Date.
-// Valid for all years >= 1, corresponding to JD >= 1948440. From:
+// Applies the calendar rules proleptically for years <= 0. From:
 // "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 double SSTime::IslamicToJD ( int y, short m, double d )
@@ -121,7 +146,7 @@ double SSTime::IslamicToJD ( int y, short m, double d )
     int      jd0 = 1948440;
     double   jd;
     
-    jd = ( 11 * y + 3 ) / 30
+    jd = quotient ( 11 * y + 3, 30 )
        + 354 * y
        + 30 * m
        - ( m - 1 ) / 2
@@ -131,16 +156,17 @@ double SSTime::IslamicToJD ( int y, short m, double d )
 }
 
 // Converts an Indian civil calendar date (y/m/d) to a Julian Date.
-// Valid for all years >= 1, corresponding to JD >= 17499995. From:
+// Applies the calendar rules proleptically for years <= 0. From:
 // "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 double SSTime::IndianToJD ( int y, short m, double d )
 {
+    int gregorianYear = y + 78 - 1 / m;
     double jd;
     
-    jd = 365 * y + ( y + 78 - 1 / m ) / 4 + 31 * m - ( m + 9 ) / 11
+    jd = 365 * y + quotient ( gregorianYear, 4 ) + 31 * m - ( m + 9 ) / 11
        - ( m / 7 ) * ( m - 7 )
-       - ( 3 * ( ( y + 78 - 1 / m ) / 100 + 1 ) ) / 4
+       - quotient ( 3 * ( quotient ( gregorianYear, 100 ) + 1 ), 4 )
        + d + 1749578.5;
        
     return ( jd );
@@ -185,7 +211,7 @@ void SSTime::JDToCalendar ( double jd, int &year, short &month, double &day )
 }
 
 // Converts a Julian Date (jd) to a date (y/m/d) in the Gregorian calendar.
-// Valid for all Gregorian calendar dates corresponding to JD >= 0, i.e. dates after -4713 November 23.
+// Applies the Gregorian leap-year rules proleptically for negative Julian Dates.
 // From "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 void SSTime::JDToGregorian ( double jd, int &y, short &m, double &d )
@@ -198,8 +224,8 @@ void SSTime::JDToGregorian ( double jd, int &y, short &m, double &d )
     f = jd - j;
     
     l = j + 68569;
-    n = ( 4 * l ) / 146097;
-    l = l - ( 146097 * n + 3 ) / 4;
+    n = (int) quotient ( 4LL * l, 146097 );
+    l = l - (int) quotient ( 146097LL * n + 3, 4 );
     i = ( 4000 * ( l + 1 ) ) / 1461001;
     l = l - ( 1461 * i ) / 4 + 31;
     j = ( 80 * l ) / 2447;
@@ -211,7 +237,7 @@ void SSTime::JDToGregorian ( double jd, int &y, short &m, double &d )
 }
 
 // Converts a Julian Date (jd) to a date (y/m/d) in the Julian calendar.
-// Valid for all Julian calendar dates corresponding to JD >= 0, i.e. years after -4712.
+// Applies the Julian leap-year rules proleptically for negative Julian Dates.
 // From "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 void SSTime::JDToJulian ( double jd, int &y, short &m, double &d )
@@ -224,7 +250,7 @@ void SSTime::JDToJulian ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     j = j + 1402;
-    k = ( j - 1 ) / 1461;
+    k = (int) quotient ( (int64_t) j - 1, 1461 );
     l = j - 1461 * k;
     n = ( l - 1 ) / 365 - l / 1461;
     i = l - 365 * n + 30;
@@ -236,27 +262,33 @@ void SSTime::JDToJulian ( double jd, int &y, short &m, double &d )
     y = 4 * k + n + i - 4716;
 }
 
-// Converts a Julian Date to a Jewish calendar date. Valid for Jewish years > 0, i.e. JD >= 347997.5.
+// Converts a Julian Date to a Jewish calendar date, extending the rules
+// proleptically before the Jewish epoch.
 // From "The Explanatory Supplement to the Astronomical Almanac", 3rd ed. (2012), pp. 619-621.
 // and http://www.ricswal.plus.com/CALENDAR/ALGORITHMS.TXT
 
 void SSTime::JDToJewish ( double jd, int &y, short &m, double &d )
 {
     jd = jd + 0.5;
-    long j = floor ( jd );
+    int64_t j = floor ( jd );
     double f = jd - j;
 
-    long M = ( 25920 * ( j - 347996 ) ) / 765433;
+    int64_t M = quotient ( 25920LL * ( j - 347996 ), 765433 );
     
-    y = 19 * ( M / 235 ) + ( 19 * ( M % 235 ) - 2 ) / 235 + 1;
-    long j1 = tishri1 ( y );
-    if ( j1 > j )
+    // Start with an approximate year, then bracket the day between Tishri boundaries.
+    // The estimated year fits in an int throughout Nanoverse's supported range.
+
+    int64_t estimatedYear = 19 * quotient ( M, 235 ) + quotient ( 19 * remainder ( M, 235 ) - 2, 235 ) + 1;
+    y = (int) estimatedYear;
+    while ( tishri1 ( y ) > j )
         y = y - 1;
+    while ( tishri1 ( y + 1 ) <= j )
+        y = y + 1;
     
-    long a = tishri1 ( y );
-    long b = tishri1 ( y + 1 );
-    long k = b - a - 352 - 27 * ( ( ( 7 * y + 13 ) % 19 ) / 12 );
-    long c = j - a + 1;
+    int64_t a = tishri1 ( y );
+    int64_t b = tishri1 ( y + 1 );
+    int64_t k = b - a - 352 - 27 * ( remainder ( 7LL * y + 13, 19 ) / 12 );
+    int64_t c = j - a + 1;
     
     for ( m = 1; m < 14; m++ )
         if ( jewdays ( k, m ) >= c )
@@ -267,7 +299,7 @@ void SSTime::JDToJewish ( double jd, int &y, short &m, double &d )
 }
 
 // Converts a Julian date (jd) to a date in the Islamic civil calendar (y/m/d).
-// Valid for all years >= 1, corresponding to JD >= 1948440. From:
+// Applies the calendar rules proleptically before the Islamic epoch. From:
 // "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 void SSTime::JDToIslamic ( double jd, int &y, short &m, double &d )
@@ -280,7 +312,7 @@ void SSTime::JDToIslamic ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     l = j - jd0 + 10632;
-    n = ( l - 1 ) / 10631;
+    n = (int) quotient ( l - 1, 10631 );
     l = l - 10631 * n + 354;
     j = ( ( 10985 - l ) / 5316 ) * ( ( 50 * l ) / 17719 )
       + ( l / 5670 ) * ( ( 43 * l ) / 15238 );
@@ -293,7 +325,7 @@ void SSTime::JDToIslamic ( double jd, int &y, short &m, double &d )
 }
 
 // Converts a Julian date (jd) to a date in the Indian civil calendar (y/m/d).
-// Valid for all years >= 1, corresponding to JD >= 1749995. From:
+// Applies the calendar rules proleptically before the Saka epoch. From:
 // "The Explanatory Supplement to the Astronomical Almanac" (1992), pp. 603-606.
 
 void SSTime::JDToIndian ( double jd, int &y, short &m, double &d )
@@ -306,8 +338,8 @@ void SSTime::JDToIndian ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     l = j + 68518;
-    n = ( 4 * l ) / 146097;
-    l = l - ( 146097 * n + 3 ) / 4;
+    n = (int) quotient ( 4 * l, 146097 );
+    l = l - (int) quotient ( 146097 * n + 3, 4 );
     i = ( 4000 * ( l + 1 ) ) / 1461001;
     l = l - ( 1461 * i ) / 4 + 1;
     j = ( ( l - 1 ) / 31 ) * ( 1 - l / 185 )
