@@ -58,6 +58,7 @@ struct SSDate
     
     string format ( const string &fmt ) const;
     bool parse ( const string &fmt, const string &str );
+    string applyEra ( void );
 };
 
 // Represents an instant in time as a Julian Date and a local time zone;

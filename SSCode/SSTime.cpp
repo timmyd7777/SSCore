@@ -51,8 +51,9 @@ static int64_t quotient ( int64_t num, int den )
 
 // Returns the remainder of signed integer numerator (num) divided by a positive integer denominator (den).
 // The returned value is nonnegative, including when numerator is negative.
+// Don't name this remainder() or modulus(): those collide with C++ standard library names on some platforms.
 
-static int64_t remainder ( int64_t num, int den )
+static int64_t modulo ( int64_t num, int den )
 {
     int64_t rem = num % den;
     return rem < 0 ? rem + den : rem;
@@ -65,15 +66,15 @@ static int64_t tishri1 ( int y )
 {
     int64_t b = 31524 + 765433 * quotient ( 235LL * y - 234, 19 );
     int64_t d = quotient ( b, 25920 );
-    int64_t e = remainder ( b, 25920 );
-    int64_t f = 1 + remainder ( d, 7 );
-    int64_t g = remainder ( 7LL * y + 13, 19 ) / 12;
-    int64_t h = remainder ( 7LL * y + 6, 19 ) / 12;
+    int64_t e = modulo ( b, 25920 );
+    int64_t f = 1 + modulo ( d, 7 );
+    int64_t g = modulo ( 7LL * y + 13, 19 ) / 12;
+    int64_t h = modulo ( 7LL * y + 6, 19 ) / 12;
     
     if ( e >= 19440 || ( e >= 9924 && f == 3 && g == 0 ) || ( e >= 16788 && f == 2 && g == 0 && h == 1 ) )
         d = d + 1;
     
-    return d + remainder ( d + 5, 7 ) % 2LL + 347997;
+    return d + modulo ( d + 5, 7 ) % 2LL + 347997;
 }
 
 // Returns the number of days from Tishri 1 to the start of month (m) in a
@@ -102,7 +103,7 @@ double SSTime::JewishToJD ( int y, short m, double d )
 {
     int64_t a = tishri1 ( y );
     int64_t b = tishri1 ( y + 1 );
-    int64_t k = b - a - 352 - 27 * ( remainder ( 7LL * y + 13, 19 ) / 12 );
+    int64_t k = b - a - 352 - 27 * ( modulo ( 7LL * y + 13, 19 ) / 12 );
     return a + jewdays ( k, m ) + d - 1.5;
 }
 
@@ -278,7 +279,7 @@ void SSTime::JDToJewish ( double jd, int &y, short &m, double &d )
     // Start with an approximate year, then bracket the day between Tishri boundaries.
     // The estimated year fits in an int throughout Nanoverse's supported range.
 
-    int64_t estimatedYear = 19 * quotient ( M, 235 ) + quotient ( 19 * remainder ( M, 235 ) - 2, 235 ) + 1;
+    int64_t estimatedYear = 19 * quotient ( M, 235 ) + quotient ( 19 * modulo ( M, 235 ) - 2, 235 ) + 1;
     y = (int) estimatedYear;
     while ( tishri1 ( y ) > j )
         y = y - 1;
@@ -287,7 +288,7 @@ void SSTime::JDToJewish ( double jd, int &y, short &m, double &d )
     
     int64_t a = tishri1 ( y );
     int64_t b = tishri1 ( y + 1 );
-    int64_t k = b - a - 352 - 27 * ( remainder ( 7LL * y + 13, 19 ) / 12 );
+    int64_t k = b - a - 352 - 27 * ( modulo ( 7LL * y + 13, 19 ) / 12 );
     int64_t c = j - a + 1;
     
     for ( m = 1; m < 14; m++ )
@@ -563,6 +564,22 @@ bool SSDate::parse ( const string &fmt, const string &str )
 #endif
     
     return true;
+}
+
+// Converts this date's year for display with an era, if its calendar uses them: year 0 becomes 1 BC, -1 becomes 2 BC, etc.
+// Returns "AD" or "BC" for Gregorian and Julian dates. For other calendars, returns an empty string and leaves the year alone.
+// Afterward, a BC date is only good for display: its weekday and Julian Date will be wrong, so get those first.
+
+string SSDate::applyEra ( void )
+{
+    if ( calendar != kGregorianJulian && calendar != kGregorian && calendar != kJulian )
+        return "";
+
+    if ( year > 0 )
+        return "AD";
+
+    year = 1 - year;
+    return "BC";
 }
 
 // Constructs a time with default values of 1.5 Jan 2000 UTC.
