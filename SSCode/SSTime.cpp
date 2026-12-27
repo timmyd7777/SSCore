@@ -568,7 +568,7 @@ bool SSDate::parse ( const string &fmt, const string &str )
 
 // Converts this date's year for display with an era, if its calendar uses them: year 0 becomes 1 BC, -1 becomes 2 BC, etc.
 // Returns "AD" or "BC" for Gregorian and Julian dates. For other calendars, returns an empty string and leaves the year alone.
-// Afterward, a BC date is only good for display: its weekday and Julian Date will be wrong, so get those first.
+// Afterward, a BC date is only good for display: its weekday and Julian Date will be wrong.
 
 string SSDate::applyEra ( void )
 {
