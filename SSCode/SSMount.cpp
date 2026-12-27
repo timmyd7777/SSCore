@@ -1791,6 +1791,10 @@ SSMount::Error SSCelestronMount::getSite ( SSSpherical &site )
 // and here: https://astro-physics.info/tech_support/mounts/protocol-cp3-cp4.pdf
 // and here: https://www.ioptron.com/v/ASCOM/RS-232_Command_Language2014V310.pdf
 
+// Model name given to original Meade LX200 controllers, which can't report their own; see SSMeadeMount::connect().
+
+static const char *kLX200ClassicName = "LX200 Classic";
+
 SSMeadeMount::SSMeadeMount ( SSMountType type, SSMountProtocol protocol, SSCoordinates &coords ) : SSMount ( type, coords )
 {
     _protocol = protocol;
@@ -1818,7 +1822,7 @@ SSMount::Error SSMeadeMount::connect ( const string &path, uint16_t port )
     {
         _version.clear();
         if ( _protocol == kMeadeLX200 )
-            _modelName = "LX200 Classic";
+            _modelName = kLX200ClassicName;
     }
     else if ( err )
     {
@@ -2277,12 +2281,17 @@ SSMount::Error SSMeadeMount::slewing ( bool &status )
 // Queries mount alignment status: true = aligned, false = not aligned.
 // Uses the :GW# command, which returns mount type, tracking state, and the number of stars
 // the mount has been aligned on, which is 0 if not aligned; for example "AT2#".
-// Controllers too old to support :GW# (such as LX-200 classic) time out and return an error,
-// because they cannot report alignment status.
+// The LX200 Classic does not support :GW# and can't report alignment status, so assume it is aligned.
 // Returns error code or zero if successful.
 
 SSMount::Error SSMeadeMount::aligned ( bool &status )
 {
+    if ( _modelName == kLX200ClassicName )
+    {
+        status = true;
+        return kSuccess;
+    }
+
     string output;
     Error err = command ( ":GW#", output, 8, '#' );
     if ( err )
