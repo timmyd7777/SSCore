@@ -1135,8 +1135,27 @@ T stdev ( const T *pData, size_t n, T avg )
     return T ( sqrt ( sum2 / ( n - 1 ) ) );
 }
 
-// Returns median value of sorted array of n elements of type T (int, float, double, whatever).
-// If sorted is false, the data are copied and sorted internally.
+// Returns median value of a vector, which must not be empty, and leaves its elements in a different order.
+// Only partially sorts the vector, enough to find the middle, so this is much faster than a full sort.
+
+template <class T>
+static T median ( vector<T> &data )
+{
+    // Put the middle element where it would be if sorted, with no larger elements before it.
+    
+    size_t half = data.size() / 2;
+    nth_element ( data.begin(), data.begin() + half, data.end() );
+    if ( data.size() & 1 )
+        return data[half];
+
+    // For an even number of elements, the other middle element is the largest one before it.
+    
+    T lower = *max_element ( data.begin(), data.begin() + half );
+    return ( lower + data[half] ) / T ( 2 );
+}
+
+// Returns median value of array of n elements of type T (int, float, double, whatever).
+// If sorted is false, the data are copied and partially sorted internally.
 // If sorted is true, the input array is assumed to already be sorted.
 // Returns zero if the array is empty.
 
@@ -1155,12 +1174,7 @@ T median ( const T *pData, size_t n, bool sorted )
     }
 
     vector<T> data ( pData, pData + n );
-    sort ( data.begin(), data.end() );
-
-    if ( n & 1 )
-        return data[n / 2];
-    else
-        return ( data[n / 2 - 1] + data[n / 2] ) / T ( 2 );
+    return median ( data );
 }
 
 // Returns median absolute deviation (MAD) of an array of n elements of type T (int, float, double, whatever)
@@ -1172,13 +1186,12 @@ T mad ( const T *pData, size_t n, T med )
     if ( n == 0 )
         return T(0);
 
-    // Use a temporary vector internally because the absolute deviations must be sorted.
+    // Use a temporary vector internally because the absolute deviations must be partially sorted.
     vector<T> dev ( n );
     for ( size_t i = 0; i < n; i++ )
         dev[i] = fabs ( pData[i] - med );
 
-    sort ( dev.begin(), dev.end() );
-    return median ( dev.data(), n, true );
+    return median ( dev );
 }
 
 // Explicit template instantiations.

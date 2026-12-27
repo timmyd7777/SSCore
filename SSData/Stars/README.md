@@ -129,17 +129,3 @@ This list of nearby star common names was compiled primarily from:
 
 - Version 1.0 (27 Mar 2020): initial version
 - Version 1.1 (6 Apr 2020): Moved comments from CSV file header into this README.
-
-Tetra3.npz
-----------
-
-This is a star pattern database for our C++ implementation of the [Tetra3](https://github.com/esa/tetra3) plate solver, stored in compressed NumPy table format. The database contains 116,537 patterns and 6043 stars. It can be used with fields of view from 90 to 10 degrees in width. It was compiled from the [5th Bright Star Catalog](http://tdc-www.harvard.edu/catalogs/bsc5.html) to magnitude 7 using the modified python version of `tetra3.py` included in the **SSCode/Tetra3** directory. The arguments to the python Tetra3 database generator method were as follows:
-
-```
-t3 = Tetra3()
-t3.generate_database(max_fov=90.0, min_fov=10.0, star_catalog='bsc5', save_as='Tetra3', star_max_magnitude=7, pattern_max_error=0.005, pattern_stars_per_fov=10, simplify_pattern=True)
-```
-
-**Revision History**
-
-- Version 1.0 (27 Nov 2023): initial version. 
