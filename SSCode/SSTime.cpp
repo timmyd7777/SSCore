@@ -79,14 +79,15 @@ static int64_t tishri1 ( int y )
 
 // Returns the number of days from Tishri 1 to the start of month (m) in a
 // Jewish year of type (k). Returns zero for an invalid year type or month.
+// In 12-month years, month 13 starts after the year's last day, so it rolls over into the next year.
 
 static int64_t jewdays ( int64_t k, int64_t m )
 {
     static int A[6][13] =
     {
-        { 0, 30, 59, 88, 117, 147, 176, 206, 235, 265, 294, 324, 999 },
-        { 0, 30, 59, 89, 118, 148, 177, 207, 236, 266, 295, 325, 999 },
-        { 0, 30, 60, 90, 119, 149, 178, 208, 237, 267, 296, 326, 999 },
+        { 0, 30, 59, 88, 117, 147, 176, 206, 235, 265, 294, 324, 353 },
+        { 0, 30, 59, 89, 118, 148, 177, 207, 236, 266, 295, 325, 354 },
+        { 0, 30, 60, 90, 119, 149, 178, 208, 237, 267, 296, 326, 355 },
         { 0, 30, 59, 88, 117, 147, 177, 206, 236, 265, 295, 324, 354 },
         { 0, 30, 59, 89, 118, 148, 178, 207, 237, 266, 296, 325, 355 },
         { 0, 30, 60, 90, 119, 149, 179, 208, 238, 267, 297, 326, 356 },
@@ -459,8 +460,9 @@ SSTime SSDate::toJulianDate ( void )
     return SSTime ( *this );
 }
 
-// Converts date to a string using the same format argument(s) as strftime().
-// Not thread-safe!
+// Converts date to a string using the same format argument(s) as strftime(). Not thread-safe!
+// Warning: Jewish leap years have 13 months, but strftime() only supports 12, so "%m" output for month 13 may fail.
+// Format Jewish calendar strings directly from the year, month, and day instead.
 
 string SSDate::format ( const string &format ) const
 {
@@ -511,6 +513,8 @@ string SSDate::format ( const string &format ) const
 // If the fmt string starts with "%Y", then any year will be parsed (including negative).
 // Time zone will not be parsed unless fmt string ends with "%z".
 // Otherwise, the input year is limited from 0 to 9999.
+// Warning: Jewish leap years have 13 months, but strptime() only accepts months 1 to 12.
+// Parse Jewish calendar strings directly into the year, month, and day instead.
 
 bool SSDate::parse ( const string &fmt, const string &str )
 {
