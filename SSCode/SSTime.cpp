@@ -43,7 +43,7 @@ double SSTime::CalendarToJD ( int y, short m, double d )
 // Divides a signed integer numerator (num) by a positive integer denominator (den), rounding down.
 // Returns the mathematical quotient, including when numerator is negative.
 
-static int64_t quotient ( int64_t num, int den )
+static int64_t divide ( int64_t num, int den )
 {
     int64_t quo = num / den;
     return quo - ( num % den < 0 );
@@ -51,7 +51,6 @@ static int64_t quotient ( int64_t num, int den )
 
 // Returns the remainder of signed integer numerator (num) divided by a positive integer denominator (den).
 // The returned value is nonnegative, including when numerator is negative.
-// Don't name this remainder() or modulus(): those collide with C++ standard library names on some platforms.
 
 static int64_t modulo ( int64_t num, int den )
 {
@@ -64,8 +63,8 @@ static int64_t modulo ( int64_t num, int den )
 
 static int64_t tishri1 ( int y )
 {
-    int64_t b = 31524 + 765433 * quotient ( 235LL * y - 234, 19 );
-    int64_t d = quotient ( b, 25920 );
+    int64_t b = 31524 + 765433 * divide ( 235LL * y - 234, 19 );
+    int64_t d = divide ( b, 25920 );
     int64_t e = modulo ( b, 25920 );
     int64_t f = 1 + modulo ( d, 7 );
     int64_t g = modulo ( 7LL * y + 13, 19 ) / 12;
@@ -121,7 +120,7 @@ double SSTime::GregorianToJD ( int y, short m, double d )
     int month = m + 12 * a - 3;
 
     return d + ( 153 * month + 2 ) / 5 + 365 * year
-           + quotient ( year, 4 ) - quotient ( year, 100 ) + quotient ( year, 400 ) - 32045.5;
+           + divide ( year, 4 ) - divide ( year, 100 ) + divide ( year, 400 ) - 32045.5;
 }
 
 // Converts a Julian calendar date to a Julian Date.
@@ -136,7 +135,7 @@ double SSTime::JulianToJD ( int y, short m, double d )
     int64_t year = (int64_t) y + 4800 - a;
     int month = m + 12 * a - 3;
 
-    return d + ( 153 * month + 2 ) / 5 + 365 * year + quotient ( year, 4 ) - 32083.5;
+    return d + ( 153 * month + 2 ) / 5 + 365 * year + divide ( year, 4 ) - 32083.5;
 }
 
 // Converts an Islamic civil calendar date (y/m/d) to a Julian Date.
@@ -148,7 +147,7 @@ double SSTime::IslamicToJD ( int y, short m, double d )
     int      jd0 = 1948440;
     double   jd;
     
-    jd = quotient ( 11 * y + 3, 30 )
+    jd = divide ( 11 * y + 3, 30 )
        + 354 * y
        + 30 * m
        - ( m - 1 ) / 2
@@ -166,9 +165,9 @@ double SSTime::IndianToJD ( int y, short m, double d )
     int gregorianYear = y + 78 - 1 / m;
     double jd;
     
-    jd = 365 * y + quotient ( gregorianYear, 4 ) + 31 * m - ( m + 9 ) / 11
+    jd = 365 * y + divide ( gregorianYear, 4 ) + 31 * m - ( m + 9 ) / 11
        - ( m / 7 ) * ( m - 7 )
-       - quotient ( 3 * ( quotient ( gregorianYear, 100 ) + 1 ), 4 )
+       - divide ( 3 * ( divide ( gregorianYear, 100 ) + 1 ), 4 )
        + d + 1749578.5;
        
     return ( jd );
@@ -226,8 +225,8 @@ void SSTime::JDToGregorian ( double jd, int &y, short &m, double &d )
     f = jd - j;
     
     l = j + 68569;
-    n = (int) quotient ( 4LL * l, 146097 );
-    l = l - (int) quotient ( 146097LL * n + 3, 4 );
+    n = (int) divide ( 4LL * l, 146097 );
+    l = l - (int) divide ( 146097LL * n + 3, 4 );
     i = ( 4000 * ( l + 1 ) ) / 1461001;
     l = l - ( 1461 * i ) / 4 + 31;
     j = ( 80 * l ) / 2447;
@@ -252,7 +251,7 @@ void SSTime::JDToJulian ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     j = j + 1402;
-    k = (int) quotient ( (int64_t) j - 1, 1461 );
+    k = (int) divide ( (int64_t) j - 1, 1461 );
     l = j - 1461 * k;
     n = ( l - 1 ) / 365 - l / 1461;
     i = l - 365 * n + 30;
@@ -275,13 +274,12 @@ void SSTime::JDToJewish ( double jd, int &y, short &m, double &d )
     int64_t j = floor ( jd );
     double f = jd - j;
 
-    int64_t M = quotient ( 25920LL * ( j - 347996 ), 765433 );
+    int64_t M = divide ( 25920LL * ( j - 347996 ), 765433 );
     
     // Start with an approximate year, then bracket the day between Tishri boundaries.
-    // The estimated year fits in an int throughout Nanoverse's supported range.
 
-    int64_t estimatedYear = 19 * quotient ( M, 235 ) + quotient ( 19 * modulo ( M, 235 ) - 2, 235 ) + 1;
-    y = (int) estimatedYear;
+    int64_t year = 19 * divide ( M, 235 ) + divide ( 19 * modulo ( M, 235 ) - 2, 235 ) + 1;
+    y = (int) year;
     while ( tishri1 ( y ) > j )
         y = y - 1;
     while ( tishri1 ( y + 1 ) <= j )
@@ -314,7 +312,7 @@ void SSTime::JDToIslamic ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     l = j - jd0 + 10632;
-    n = (int) quotient ( l - 1, 10631 );
+    n = (int) divide ( l - 1, 10631 );
     l = l - 10631 * n + 354;
     j = ( ( 10985 - l ) / 5316 ) * ( ( 50 * l ) / 17719 )
       + ( l / 5670 ) * ( ( 43 * l ) / 15238 );
@@ -340,8 +338,8 @@ void SSTime::JDToIndian ( double jd, int &y, short &m, double &d )
     f = jd - j;
 
     l = j + 68518;
-    n = (int) quotient ( 4 * l, 146097 );
-    l = l - (int) quotient ( 146097 * n + 3, 4 );
+    n = (int) divide ( 4 * l, 146097 );
+    l = l - (int) divide ( 146097 * n + 3, 4 );
     i = ( 4000 * ( l + 1 ) ) / 1461001;
     l = l - ( 1461 * i ) / 4 + 1;
     j = ( ( l - 1 ) / 31 ) * ( 1 - l / 185 )
