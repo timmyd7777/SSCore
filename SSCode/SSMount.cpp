@@ -1341,7 +1341,8 @@ SSMount::Error SSCelestronMount::setTrackingMode ( TrackingMode mode )
     return err;
 }
 
-// Opens serial or socket connection to NexStar/SynScan controller and reads controller firmware version string.
+// Opens serial or socket connection to NexStar/SynScan controller and reads its firmware version.
+// The model name identifies the hand controller, since the version belongs to it.
 // If port is zero, path is a serial device file (like "/dev/ttyUSBserial0" on Linux or "\\.\COM3" on Windows)
 // If port is nonzero, path is mount IP address or fully-qualified domain name (like "10.0.0.1" or "mount.meade.com")
 // Returns zero if successful or nonzero error code on failure.
@@ -1383,17 +1384,16 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
     // SynScan firmware version strings are three hex digits corresponding to decimals.
     // For example hex 042507 corresponds to 04.37.07.
 
-    // Also decide whether the controller firmware supports the "m" (get model) command:
-    // SynScan firmware 3.22 and later; NexStar firmware 2.2 and later; StarSense firmware 1.18 and later.
-    
-    bool hasModel = false;
+    // Identify the hand controller whose firmware version was read.
+    // The mount model query describes a different device, so do not combine it with this version.
+
+    _modelName = _protocol == kSkyWatcherSynScan ? "SynScan" : "NexStar";
     if ( _protocol == kSkyWatcherSynScan )
     {
         int ver[3] = { 0 };
         if ( sscanf ( output, "%2x%2x%2x", &ver[0], &ver[1], &ver[2] ) == 3 )
         {
             _version = formstr ( "%d.%d.%d", ver[0], ver[1], ver[2] );
-            hasModel = ver[0] > 3 || ( ver[0] == 3 && ver[1] >= 22 );
         }
     }
     else
@@ -1403,7 +1403,6 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
         
         int major = (uint8_t) output[0], minor = (uint8_t) output[1];
         _version = formstr ( "%d.%d", major, minor );
-        hasModel = major > 2 || ( major == 2 && minor >= 2 );
         if ( _version.compare ( "4.0" ) < 0 )
         {
             // If controller responds to this platform query, it's a StarSense.  We'll
@@ -1417,20 +1416,8 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
                 major = (uint8_t) output[0];
                 minor = (uint8_t) output[1];
                 _version = formstr ( "1%d.%d", major, minor );
-                hasModel = major > 1 || ( major == 1 && minor >= 18 );
             }
         }
-    }
-    
-    // Get mount model code. The reply is one byte followed by '#'; read both bytes with no terminator,
-    // because a model code can be '#' (0x23) or zero. Older controllers don't support this,
-    // so failure leaves the model name empty and is not a connection error.
-    
-    if ( hasModel )
-    {
-        memset ( output, 0, sizeof ( output ) );
-        if ( command ( "m", 0, output, 2, 0, 1000 ) == kSuccess && output[1] == '#' )
-            _modelName = _protocol == kSkyWatcherSynScan ? SSSyntaModelName ( (uint8_t) output[0] ) : SSCelestronModelName ( (uint8_t) output[0] );
     }
     
     return kSuccess;

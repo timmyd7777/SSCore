@@ -222,9 +222,9 @@ int main ( int argc, const char * argv[] )
         return err;
     }
 
-    // Display mount controller firmware version
-    cout << "Mount controller version: " << pMount->getVersion() << endl;
-    cout << "Mount model: " << pMount->getModel() << endl;
+    // Display the controller name and firmware version reported by this protocol.
+    cout << "Controller version: " << pMount->getVersion() << endl;
+    cout << "Controller model: " << pMount->getModel() << endl;
     
     // Query whether mount is aligned or not
     
