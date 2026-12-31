@@ -145,7 +145,7 @@ public:
     SSCoordinates &getCoordinates ( void ) { return _coords; }
     int getSlewRate ( SSSlewAxis axis ) { return _slewRate[axis]; }
     string getVersion ( void ) { return _version; }
-    string getModel ( void ) { return _modelName; }     // mount/controller model label (not the alignment model!); empty if unknown
+    string getModel ( void ) { return _modelName; }
     bool slewing ( void ) { return _slewing; }
     bool connected ( void )  { return _connected; }
     bool aligned ( void )  { return _aligned; }
@@ -424,13 +424,6 @@ public:
 
 typedef map<SSMountProtocol,string> SSMountProtocolMap;
 int SSGetMountProtocols ( SSMountProtocolMap &map );
-
-// Converts Celestron mount model code (returned by NexStar "m" command or AUX motor GET_MODEL command)
-// and Synta mount model code (returned by SynScan "m" command or low byte of motor controller ":e" reply)
-// to model name strings. Unrecognized codes return "Unknown model" followed by the numeric code.
-
-string SSCelestronModelName ( int code );
-string SSSyntaModelName ( int code );
 
 typedef SSMount *SSMountPtr;
 typedef SSMeadeMount *SSMeadeMountPtr;

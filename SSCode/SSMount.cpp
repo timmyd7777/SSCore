@@ -60,7 +60,7 @@ SSMountPtr SSNewMount ( SSMountType type, SSMountProtocol protocol, SSCoordinate
 
 // Converts a Celestron mount model code to a model name string. The same codes are returned
 // by the NexStar hand controller "m" command and the AUX motor controller GET_MODEL command.
-// Codes are from Celestron's NexStar protocol documentation, the INDI Celestron driver, and OriginCore.
+// Codes are from Celestron's NexStar protocol documentation, and the INDI Celestron driver.
 // Returns "Unknown model" followed by the code if the code is not recognized.
 
 string SSCelestronModelName ( int code )
