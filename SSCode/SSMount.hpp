@@ -112,6 +112,7 @@ protected:
     bool        _tracking;      // true if mount is should track sidereal motion when not slewing.
     double      _trackTime;     // clocksec() time when sidereal tracking rates were last sent to motors, in seconds; zero to send at next read()
     string      _version;       // mount controller firmware version string, read from mount during connect()
+    string      _modelName;     // model label, including controller name for hand controller protocols; empty if unknown
 
     mutex       _cmdMtx;        // for preventing resource contention with asynchronous command calls
     int         _retries;       // maximum number of command attempts before assuming failure
@@ -144,6 +145,7 @@ public:
     SSCoordinates &getCoordinates ( void ) { return _coords; }
     int getSlewRate ( SSSlewAxis axis ) { return _slewRate[axis]; }
     string getVersion ( void ) { return _version; }
+    string getModel ( void ) { return _modelName; }
     bool slewing ( void ) { return _slewing; }
     bool connected ( void )  { return _connected; }
     bool aligned ( void )  { return _aligned; }

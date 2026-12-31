@@ -58,6 +58,89 @@ SSMountPtr SSNewMount ( SSMountType type, SSMountProtocol protocol, SSCoordinate
     return new SSMount ( type, coords );
 };
 
+// Converts a Celestron mount model code to a model name string. The same codes are returned
+// by the NexStar hand controller "m" command and the AUX motor controller GET_MODEL command.
+// Codes are from Celestron's NexStar protocol documentation, and the INDI Celestron driver.
+// Returns "Unknown model" followed by the code if the code is not recognized.
+
+string SSCelestronModelName ( int code )
+{
+    static const map<int,string> names =
+    {
+        {  1, "NexStar GPS" },
+        {  3, "NexStar i-Series" },
+        {  4, "NexStar i-Series SE" },
+        {  5, "CGE" },
+        {  6, "Advanced GT" },
+        {  7, "NexStar SLT" },
+        {  9, "CPC" },
+        { 10, "NexStar GT" },
+        { 11, "NexStar 4/5 SE" },
+        { 12, "NexStar 6/8 SE" },
+        { 13, "CGE Pro" },
+        { 14, "CGEM" },
+        { 15, "LCM" },
+        { 16, "SkyProdigy" },
+        { 17, "CPC Deluxe" },
+        { 18, "GT 16" },
+        { 19, "StarSeeker" },
+        { 20, "Advanced VX" },
+        { 21, "Cosmos" },
+        { 22, "NexStar Evolution" },
+        { 23, "CGX" },
+        { 24, "CGX-L" },
+        { 25, "Astro Fi" },
+        { 29, "Origin" }
+    };
+    
+    auto it = names.find ( code );
+    return it != names.end() ? it->second : formstr ( "Unknown model %d", code );
+}
+
+// Converts a Synta (Sky-Watcher/Orion) mount model code to a model name string. The same codes are returned
+// by the SynScan hand controller "m" command and in the low byte of the motor controller ":e" reply.
+// Codes are from the INDI Sky-Watcher and SynScan drivers. Unlisted codes 0x80 - 0x8F are alt-azimuth
+// GoTo mounts, and 0x90 - 0x9F are GoTo Dobsonians. Otherwise returns "Unknown model" followed by the code.
+
+string SSSyntaModelName ( int code )
+{
+    static const map<int,string> names =
+    {
+        { 0x00, "EQ6" },
+        { 0x01, "HEQ5" },
+        { 0x02, "EQ5" },
+        { 0x03, "EQ3" },
+        { 0x04, "EQ8" },
+        { 0x05, "AZ-EQ6" },
+        { 0x06, "AZ-EQ5" },
+        { 0x0A, "Star Adventurer" },
+        { 0x20, "EQ8R Pro" },
+        { 0x22, "AZ-EQ6 Pro" },
+        { 0x23, "EQ6-R Pro" },
+        { 0x31, "EQ5 Pro" },
+        { 0x44, "Wave 100i" },
+        { 0x45, "Wave 150i" },
+        { 0x80, "GT" },
+        { 0x81, "MF" },
+        { 0x82, "114 GT" },
+        { 0x90, "Dobsonian" },
+        { 0xA0, "AllView" },
+        { 0xA1, "Virtuoso" },
+        { 0xA2, "AZ-GTe" },
+        { 0xA5, "AZ-GTi" }
+    };
+    
+    auto it = names.find ( code );
+    if ( it != names.end() )
+        return it->second;
+    else if ( code >= 0x80 && code <= 0x8F )
+        return "Alt-Az GoTo";
+    else if ( code >= 0x90 && code <= 0x9F )
+        return "GoTo Dobsonian";
+    else
+        return formstr ( "Unknown model %d", code );
+}
+
 // Downcasts generic SSMount pointer to SSMeadeMount pointer.
 // Returns nullptr if input pointer is not an instance of SSMeadeMount!
 
@@ -1258,7 +1341,8 @@ SSMount::Error SSCelestronMount::setTrackingMode ( TrackingMode mode )
     return err;
 }
 
-// Opens serial or socket connection to NexStar/SynScan controller and reads controller firmware version string.
+// Opens serial or socket connection to NexStar/SynScan controller and reads its firmware version.
+// The model name combines the mount model, if known, with the hand controller name.
 // If port is zero, path is a serial device file (like "/dev/ttyUSBserial0" on Linux or "\\.\COM3" on Windows)
 // If port is nonzero, path is mount IP address or fully-qualified domain name (like "10.0.0.1" or "mount.meade.com")
 // Returns zero if successful or nonzero error code on failure.
@@ -1300,18 +1384,27 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
     // SynScan firmware version strings are three hex digits corresponding to decimals.
     // For example hex 042507 corresponds to 04.37.07.
 
+    // Also decide whether the controller firmware supports the "m" (get model) command:
+    // SynScan firmware 3.22 and later; NexStar firmware 2.2 and later; StarSense firmware 1.18 and later.
+
+    bool hasModel = false;
     if ( _protocol == kSkyWatcherSynScan )
     {
         int ver[3] = { 0 };
         if ( sscanf ( output, "%2x%2x%2x", &ver[0], &ver[1], &ver[2] ) == 3 )
+        {
             _version = formstr ( "%d.%d.%d", ver[0], ver[1], ver[2] );
+            hasModel = ver[0] > 3 || ( ver[0] == 3 && ver[1] >= 22 );
+        }
     }
     else
     {
         // NexStar hand controller firmware version < 4.0 MAY be a StarSense hand controller,
         // or it may not - Celestron started renumbering StarSense HC firmware versions at 1.0!
         
-        _version = formstr ( "%d.%d", output[0], output[1] );
+        int major = (uint8_t) output[0], minor = (uint8_t) output[1];
+        _version = formstr ( "%d.%d", major, minor );
+        hasModel = major > 2 || ( major == 2 && minor >= 2 );
         if ( _version.compare ( "4.0" ) < 0 )
         {
             // If controller responds to this platform query, it's a StarSense.  We'll
@@ -1321,9 +1414,31 @@ SSMount::Error SSCelestronMount::connect ( const string &path, uint16_t port )
             
             err = command ( "v#", 0, output, 3, '#' );
             if ( err == kSuccess )
-                _version = formstr ( "1%d.%d", output[0], output[1] );
+            {
+                major = (uint8_t) output[0];
+                minor = (uint8_t) output[1];
+                _version = formstr ( "1%d.%d", major, minor );
+                hasModel = major > 1 || ( major == 1 && minor >= 18 );
+            }
         }
     }
+
+    // Get mount model code. The reply is one byte followed by '#'; read both bytes with no terminator,
+    // because a model code can be '#' (0x23) or zero. Older controllers don't support this,
+    // so failure leaves the mount name empty and is not a connection error.
+
+    string mountName;
+    if ( hasModel )
+    {
+        memset ( output, 0, sizeof ( output ) );
+        if ( command ( "m", 0, output, 2, 0, 1000 ) == kSuccess && output[1] == '#' )
+            mountName = _protocol == kSkyWatcherSynScan ? SSSyntaModelName ( (uint8_t) output[0] ) : SSCelestronModelName ( (uint8_t) output[0] );
+    }
+
+    // Keep the controller name alongside the mount model, since the version is its firmware.
+
+    string controllerName = _protocol == kSkyWatcherSynScan ? "SynScan" : "NexStar";
+    _modelName = mountName.empty() ? controllerName : mountName + "/" + controllerName;
     
     return kSuccess;
 }
@@ -1683,6 +1798,10 @@ SSMount::Error SSCelestronMount::getSite ( SSSpherical &site )
 // and here: https://astro-physics.info/tech_support/mounts/protocol-cp3-cp4.pdf
 // and here: https://www.ioptron.com/v/ASCOM/RS-232_Command_Language2014V310.pdf
 
+// Model name given to original Meade LX200 controllers, which can't report their own; see SSMeadeMount::connect().
+
+static const char *kLX200ClassicName = "LX200 Classic";
+
 SSMeadeMount::SSMeadeMount ( SSMountType type, SSMountProtocol protocol, SSCoordinates &coords ) : SSMount ( type, coords )
 {
     _protocol = protocol;
@@ -1701,13 +1820,31 @@ SSMount::Error SSMeadeMount::connect ( const string &path, uint16_t port )
     if ( err != kSuccess )
         return err;
 
-    // Get firmware version number and erase any terminating '#' character
+    // Get firmware version number and product name (e.g. "Autostar"), and erase any terminating '#' characters.
+    // The original LX200 does not support these commands, so if the version query times out,
+    // go on without version or product name; the declination query below detects a dead connection.
     
     err = command ( ":GVN#", _version, 32, '#' );
-    if ( err )
+    if ( err == kTimedOut )
+    {
+        _version.clear();
+        if ( _protocol == kMeadeLX200 )
+            _modelName = kLX200ClassicName;
+    }
+    else if ( err )
+    {
         return connectError ( err );
+    }
+    else
+    {
+        if ( command ( ":GVP#", _modelName, 32, '#' ) != kSuccess )
+            _modelName.clear();
+        
+        if ( _modelName.length() > 0 && _modelName.back() == '#' )
+            _modelName.pop_back();
+    }
     
-    if ( _version.back() == '#' )
+    if ( _version.length() > 0 && _version.back() == '#' )
         _version.pop_back();
     
     // Get declination.
@@ -2151,12 +2288,17 @@ SSMount::Error SSMeadeMount::slewing ( bool &status )
 // Queries mount alignment status: true = aligned, false = not aligned.
 // Uses the :GW# command, which returns mount type, tracking state, and the number of stars
 // the mount has been aligned on, which is 0 if not aligned; for example "AT2#".
-// Controllers too old to support :GW# (such as LX-200 classic) time out and return an error,
-// because they cannot report alignment status.
+// The LX200 Classic does not support :GW# and can't report alignment status, so assume it is aligned.
 // Returns error code or zero if successful.
 
 SSMount::Error SSMeadeMount::aligned ( bool &status )
 {
+    if ( _modelName == kLX200ClassicName )
+    {
+        status = true;
+        return kSuccess;
+    }
+
     string output;
     Error err = command ( ":GW#", output, 8, '#' );
     if ( err )
@@ -2264,20 +2406,25 @@ SSMount::Error SSSyntaMount::connect ( const string &path, uint16_t port )
 
     msleep ( 500 );
     
-    // Get motor board version on both axes
+    // Get motor board version. Both axes' motor controllers have the same version, so query the
+    // azimuth/RA axis, or the altitude/Dec axis if that fails. After byte-swapping, the high and middle
+    // bytes of the version are the firmware major and minor version; the low byte is the mount model code.
     
     string data;
-    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
-    {
-        err = motorCommand ( axis, 'e', "", data );
-        if ( err != kSuccess )
-            return connectError ( err );
-        int tmpMCVersion = 0;
-        if ( sscanf ( data.c_str(), "%x", &tmpMCVersion ) < 1 )
-            return connectError ( kInvalidOutput );
-        _mcVersion[axis] = ( ( tmpMCVersion & 0xFF ) << 16 ) | ( ( tmpMCVersion & 0xFF00 ) ) | ( ( tmpMCVersion & 0xFF0000) >> 16 );
-        _version += data;
-    }
+    err = motorCommand ( kAzmRAAxis, 'e', "", data );
+    if ( err != kSuccess )
+        err = motorCommand ( kAltDecAxis, 'e', "", data );
+    if ( err != kSuccess )
+        return connectError ( err );
+    
+    int tmpMCVersion = 0;
+    if ( sscanf ( data.c_str(), "%x", &tmpMCVersion ) < 1 )
+        return connectError ( kInvalidOutput );
+    
+    _mcVersion[kAzmRAAxis] = ( ( tmpMCVersion & 0xFF ) << 16 ) | ( ( tmpMCVersion & 0xFF00 ) ) | ( ( tmpMCVersion & 0xFF0000) >> 16 );
+    _mcVersion[kAltDecAxis] = _mcVersion[kAzmRAAxis];
+    _version = formstr ( "%d.%02d", ( _mcVersion[kAzmRAAxis] >> 16 ) & 0xFF, ( _mcVersion[kAzmRAAxis] >> 8 ) & 0xFF );
+    _modelName = SSSyntaModelName ( _mcVersion[kAzmRAAxis] & 0xFF );
 
     // Get counts per revolution on both axes.
 
@@ -2923,34 +3070,39 @@ SSMount::Error SSCelestronAUXMount::connect ( const string &path, uint16_t port 
         msleep ( 500 );
     }
     
-    // Get motor board version on both axes
+    // Get motor board version. Both axes' motor controllers have the same version and model,
+    // so query the azimuth/RA motor, or the altitude/Dec motor if that fails. The first exchange
+    // after opening the connection can be lost, over a serial port (see SSCelestronMount::connect())
+    // or a Wi-Fi adapter, so try the azimuth/RA motor twice.
     
-    for ( int axis = kAzmRAAxis; axis <= kAltDecAxis; axis++ )
+    uint8_t len = 0, data[256] = { 0 };
+    uint8_t motor = kAzimuthMC;
+    err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
+    if ( err != kSuccess )
+        err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
+    if ( err != kSuccess )
     {
-        uint8_t len = 0, data[256] = { 0 };
-        err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
-        
-        // The first exchange after opening the connection can be lost, over a serial port
-        // (see SSCelestronMount::connect()) or a Wi-Fi adapter, so try the first command once more.
-        
-        if ( err != kSuccess && axis == kAzmRAAxis )
-            err = commandAUXDevice ( kGetVersion, kAzimuthMC + axis, 0, nullptr, len, data );
-        
-        if ( err != kSuccess )
-            return connectError ( err );
-
-        // Parse both 2- and 4-byte respobses to the version command.
-        
-        if ( len == 2 )
-            _version += formstr ( "%d.%d", data[0], data[1] );
-        else if ( len == 4 )
-            _version += formstr ( "%d.%d.%d", data[0], data[1], 256 * (int) data[2] + data[3] );
-        else
-            return connectError ( kInvalidOutput );
-        
-        if ( axis == kAzmRAAxis )
-            _version += ",";
+        motor = kAltitudeMC;
+        err = commandAUXDevice ( kGetVersion, motor, 0, nullptr, len, data );
     }
+    
+    if ( err != kSuccess )
+        return connectError ( err );
+
+    // Parse both 2- and 4-byte responses to the version command.
+    
+    if ( len == 2 )
+        _version = formstr ( "%d.%d", data[0], data[1] );
+    else if ( len == 4 )
+        _version = formstr ( "%d.%d.%d", data[0], data[1], 256 * (int) data[2] + data[3] );
+    else
+        return connectError ( kInvalidOutput );
+
+    // Get mount model code from the same motor controller. Failure leaves the model name empty
+    // and is not a connection error.
+    
+    if ( commandAUXDevice ( kMCGetModel, motor, 0, nullptr, len, data ) == kSuccess && len > 0 )
+        _modelName = SSCelestronModelName ( data[0] );
 
     return kSuccess;
 }
